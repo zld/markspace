@@ -23,15 +23,23 @@ type TrackSummary struct {
 // both sides, the raw and repaired presentation timestamps in the source time
 // base, the size delta, and the payload hash.
 type SampleRow struct {
-	Source       string
-	Track        uint32
-	Sample       int
+	Source string
+	Track  uint32
+	// Sample is the 0-based index in the source track.
+	Sample int
+	// OutputIndex is the 0-based position on the output timeline.
+	OutputIndex  int
 	InputOffset  int64
 	OutputOffset int64
 	PTSRaw       int64
 	PTSFixed     int64
-	ByteDelta    int64
-	SHA256       string
+	// CorrectionTicks is the boundary correction applied to this sample, in
+	// source ticks. It is zero before any source switch.
+	CorrectionTicks int64
+	// OutputTicks is the corrected PTS expressed in the output timescale.
+	OutputTicks int64
+	ByteDelta   int64
+	SHA256      string
 }
 
 // FaultRow is the stable, path-free rendering of a fault.
@@ -155,7 +163,7 @@ func (s *Summary) Sort() {
 		if a.Track != b.Track {
 			return a.Track < b.Track
 		}
-		return a.Sample < b.Sample
+		return a.OutputIndex < b.OutputIndex
 	})
 	sort.SliceStable(s.Mappings, func(i, j int) bool { return s.Mappings[i].key() < s.Mappings[j].key() })
 	sort.SliceStable(s.Faults, func(i, j int) bool { return s.Faults[i].key() < s.Faults[j].key() })
@@ -169,9 +177,9 @@ func (s *Summary) writeCanonical(w io.Writer) {
 		fmt.Fprintf(w, "track\x00%d\x00%s\x00%s\x00%d\x00%d\n", t.ID, t.Kind, t.Codec, t.Timescale, t.Samples)
 	}
 	for _, r := range s.Samples {
-		fmt.Fprintf(w, "sample\x00%s\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%s\n",
-			r.Source, r.Track, r.Sample, r.InputOffset, r.OutputOffset,
-			r.PTSRaw, r.PTSFixed, r.ByteDelta, r.SHA256)
+		fmt.Fprintf(w, "sample\x00%s\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%s\n",
+			r.Source, r.Track, r.OutputIndex, r.Sample, r.InputOffset, r.OutputOffset,
+			r.PTSRaw, r.PTSFixed, r.CorrectionTicks, r.OutputTicks, r.ByteDelta, r.SHA256)
 	}
 	for _, m := range s.Mappings {
 		fmt.Fprintf(w, "mapping\x00%s\x00%d\x00%d\x00%d\x00%d\x00%d\n",

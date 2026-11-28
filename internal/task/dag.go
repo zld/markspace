@@ -44,6 +44,10 @@ type Node struct {
 	Params string
 	// Fn performs the work. It must be safe to call after a previous failure.
 	Fn Func
+	// Pure marks a node with no external side effect. Pure nodes always execute
+	// so their in-memory outputs stay available to dependents; only side-effect
+	// nodes are short-circuited by the ledger.
+	Pure bool
 }
 
 // Graph is a validated DAG.
@@ -264,7 +268,7 @@ func (g *Graph) Execute(ledger Ledger) *Run {
 			run.Blocked = append(run.Blocked, BlockedNode{ID: id, Reason: why, FailedDep: dep})
 			continue
 		}
-		if rec, ok := ledger.Get(key); ok {
+		if rec, ok := ledger.Get(key); ok && !n.Pure {
 			digests[id] = rec.Digest
 			status[id] = StatusOK
 			run.Outcomes = append(run.Outcomes, Outcome{
@@ -279,11 +283,13 @@ func (g *Graph) Execute(ledger Ledger) *Run {
 			reason[id] = err.Error()
 			continue
 		}
-		if err := ledger.Put(Record{Key: key, Digest: digest}); err != nil {
-			run.Outcomes = append(run.Outcomes, Outcome{ID: id, Status: StatusFailed, Key: key, Err: err})
-			status[id] = StatusFailed
-			reason[id] = err.Error()
-			continue
+		if !n.Pure {
+			if err := ledger.Put(Record{Key: key, Digest: digest}); err != nil {
+				run.Outcomes = append(run.Outcomes, Outcome{ID: id, Status: StatusFailed, Key: key, Err: err})
+				status[id] = StatusFailed
+				reason[id] = err.Error()
+				continue
+			}
 		}
 		digests[id] = digest
 		status[id] = StatusOK

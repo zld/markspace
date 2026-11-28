@@ -1,0 +1,311 @@
+package pipeline
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"mediacross/internal/clock"
+	"mediacross/internal/fixture"
+	"mediacross/internal/report"
+	"mediacross/internal/task"
+)
+
+// CaseNames lists the acceptance cases in a stable order.
+var CaseNames = []string{"normal", "damaged", "boundary", "recover"}
+
+// CaseOutcome is the full result of one named case.
+type CaseOutcome struct {
+	Name   string
+	Result *Result
+	// Errors is the number of recorded faults.
+	Errors int
+	// Note carries a stable, path-free explanation for inspection.
+	Note string
+	// Passed reports whether the case behaved exactly as its scenario demands.
+	// A damaged input that is located correctly passes; a healthy input that
+	// fails verification does not.
+	Passed bool
+	// NotRecovered marks a case whose acceptance failed for a dependency or
+	// output-verification reason, which maps to exit status 3.
+	NotRecovered bool
+}
+
+// ExitCode maps an outcome to the documented process exit status.
+const (
+	ExitOK           = 0
+	ExitInputError   = 2
+	ExitNotRecovered = 3
+)
+
+// RunCase generates its fixtures, executes the case and returns the outcome.
+// workDir is the only place this function writes, and it never appears in a
+// stable summary.
+func RunCase(name, workDir string) (*CaseOutcome, error) {
+	switch name {
+	case "normal":
+		return runNormal(workDir)
+	case "damaged":
+		return runDamaged(workDir)
+	case "boundary":
+		return runBoundary(workDir)
+	case "recover":
+		return runRecover(workDir)
+	default:
+		return nil, report.New(report.StageManifest, report.ClassManifestInvalid,
+			"unknown case %q", name)
+	}
+}
+
+func caseDir(root, name string) string {
+	return filepath.Join(root, name)
+}
+
+func runNormal(workDir string) (*CaseOutcome, error) {
+	dir := caseDir(workDir, "normal")
+	path, err := WriteFixtures(dir, "cam-a.mp4", fixture.MP4Normal())
+	if err != nil {
+		return nil, err
+	}
+	manifest := NormalManifest()
+	res, err := Execute(Request{
+		Manifest:   manifest,
+		Paths:      map[string]string{"cam-a": path},
+		OutDir:     dir,
+		OutputName: "normal.out.mp4",
+	})
+	out := &CaseOutcome{Name: "normal", Result: res, Errors: res.Summary.ErrorCount()}
+	if err != nil {
+		out.Note = "remux failed"
+		out.NotRecovered = true
+		return out, nil
+	}
+	out.Note = "three tracks, twelve samples, byte delta zero"
+	out.Passed = normalPassed(res)
+	return out, nil
+}
+
+func runDamaged(workDir string) (*CaseOutcome, error) {
+	dir := caseDir(workDir, "damaged")
+	// Cut the mdat so a sample extends past the end of the input. The moov is
+	// intact, so the failure is located at a known sample offset.
+	data := fixture.Truncate(fixture.MP4Normal(), 120)
+	path, err := WriteFixtures(dir, "cam-a.mp4", data)
+	if err != nil {
+		return nil, err
+	}
+	manifest := DamagedManifest()
+	res, err := Execute(Request{
+		Manifest:   manifest,
+		Paths:      map[string]string{"cam-a": path},
+		OutDir:     dir,
+		OutputName: "damaged.out.mp4",
+	})
+	out := &CaseOutcome{Name: "damaged", Result: res, Errors: res.Summary.ErrorCount()}
+	if err == nil {
+		out.Note = "truncated input unexpectedly succeeded"
+		return out, nil
+	}
+	f := firstFault(res.Summary)
+	if f != nil && f.Offset > 0 {
+		out.Note = fmt.Sprintf("truncated at input offset %d", f.Offset)
+		out.Passed = res.Summary.ErrorCount() > 0
+	} else {
+		out.Note = "truncated input rejected without a location"
+	}
+	return out, nil
+}
+
+func runBoundary(workDir string) (*CaseOutcome, error) {
+	dir := caseDir(workDir, "boundary")
+	a, err := WriteFixtures(dir, "cam-a.mp4", fixture.MP4Normal())
+	if err != nil {
+		return nil, err
+	}
+	b, err := WriteFixtures(dir, "cam-b.mp4", fixture.MP4Normal())
+	if err != nil {
+		return nil, err
+	}
+	manifest := BoundaryManifest()
+	res, err := Execute(Request{
+		Manifest:   manifest,
+		Paths:      map[string]string{"cam-a": a, "cam-b": b},
+		OutDir:     dir,
+		OutputName: "boundary.out.mp4",
+		Ledger:     task.NewMemoryLedger(),
+	})
+	out := &CaseOutcome{Name: "boundary", Result: res, Errors: res.Summary.ErrorCount()}
+	if err != nil {
+		out.Note = "boundary remux failed"
+		out.NotRecovered = true
+		return out, nil
+	}
+	fixed := 0
+	rawListed := 0
+	for _, s := range res.Summary.Samples {
+		if s.CorrectionTicks != 0 {
+			fixed++
+			if s.PTSRaw != 0 {
+				rawListed++
+			}
+		}
+	}
+	out.Note = fmt.Sprintf("%d samples carry a non-zero correction, %d list a non-zero raw pts", fixed, rawListed)
+	out.Passed = fixed > 0 && rawListed > 0 && res.Verification != nil
+	return out, nil
+}
+
+func runRecover(workDir string) (*CaseOutcome, error) {
+	dir := caseDir(workDir, "recover")
+	a, err := WriteFixtures(dir, "cam-a.mp4", fixture.MP4Normal())
+	if err != nil {
+		return nil, err
+	}
+	// The first attempt reads a source that is missing its declared video
+	// track, so the plan stage fails and the mux stage is blocked. The retry
+	// reads the complete source with the same ledger.
+	broken := fixture.MP4WithoutTrack(1)
+	b, err := WriteFixtures(dir, "cam-b-broken.mp4", broken)
+	if err != nil {
+		return nil, err
+	}
+	good, err := WriteFixtures(dir, "cam-b.mp4", fixture.MP4Normal())
+	if err != nil {
+		return nil, err
+	}
+	manifest := RecoverManifest()
+	ledger := task.NewMemoryLedger()
+	first, err := Execute(Request{
+		Manifest:   manifest,
+		Paths:      map[string]string{"cam-a": a, "cam-b": b},
+		OutDir:     dir,
+		OutputName: "recover.out.mp4",
+		Ledger:     ledger,
+	})
+	if err == nil {
+		return &CaseOutcome{Name: "recover", Result: first,
+			Note: "the broken source was not rejected"}, nil
+	}
+	blocked := "none"
+	reason := "none"
+	if first.Run != nil && first.Run.FirstBlocked != nil {
+		blocked = first.Run.FirstBlocked.ID
+		reason = first.Run.FirstBlocked.Reason
+	}
+	// Retry with the repaired source and the same ledger: completed work is
+	// reused and the sample set is not duplicated.
+	second, err2 := Execute(Request{
+		Manifest:   manifest,
+		Paths:      map[string]string{"cam-a": a, "cam-b": good},
+		OutDir:     dir,
+		OutputName: "recover.out.mp4",
+		Ledger:     ledger,
+	})
+	out := &CaseOutcome{Name: "recover", Result: second, Errors: first.Summary.ErrorCount()}
+	if err2 != nil {
+		out.Note = fmt.Sprintf("retry did not recover: first blocked=%s reason=%s", blocked, reason)
+		out.NotRecovered = true
+		return out, nil
+	}
+	if second.Summary == nil || len(second.Summary.Samples) == 0 {
+		out.Note = "retry produced no samples"
+		out.NotRecovered = true
+		return out, nil
+	}
+	// Replaying the recovered invocation must yield the identical sample set and
+	// digest; that is what "retry does not duplicate or drop samples" means.
+	third, err3 := Execute(Request{
+		Manifest:   manifest,
+		Paths:      map[string]string{"cam-a": a, "cam-b": good},
+		OutDir:     dir,
+		OutputName: "recover.out.mp4",
+		Ledger:     ledger,
+	})
+	if err3 != nil {
+		out.Note = "replay did not recover"
+		return out, nil
+	}
+	sameCount := len(third.Summary.Samples) == len(second.Summary.Samples)
+	sameDigest := third.Summary.Digest() == second.Summary.Digest()
+	out.Note = fmt.Sprintf("first_blocked=%s samples=%d replay_same=%t digest_same=%t",
+		blocked, len(second.Summary.Samples), sameCount, sameDigest)
+	out.Passed = sameCount && sameDigest && second.Verification != nil
+	if !out.Passed {
+		out.Errors++
+		out.NotRecovered = true
+	}
+	return out, nil
+}
+
+func firstFault(s *report.Summary) *report.FaultRow {
+	if s == nil || len(s.Faults) == 0 {
+		return nil
+	}
+	return &s.Faults[0]
+}
+
+// ExitCodeFor maps a case outcome to the documented exit status. A case that
+// behaved exactly as its scenario demands passes even when its result contains
+// located input faults (the damaged case is expected to have them).
+func ExitCodeFor(o *CaseOutcome) int {
+	if o == nil || o.Result == nil {
+		return ExitInputError
+	}
+	if o.Passed {
+		return ExitOK
+	}
+	if o.NotRecovered {
+		return ExitNotRecovered
+	}
+	if o.Result.Err != nil {
+		if f := firstFault(o.Result.Summary); f != nil {
+			switch report.Class(f.Class) {
+			case report.ClassVerifyFailed, report.ClassOutputMismatch, report.ClassDependencyBlocked:
+				return ExitNotRecovered
+			}
+		}
+	}
+	return ExitInputError
+}
+
+// normalPassed checks the documented healthy-case expectations.
+func normalPassed(res *Result) bool {
+	if res.Summary == nil || res.Verification == nil {
+		return false
+	}
+	if res.Summary.ErrorCount() != 0 {
+		return false
+	}
+	if len(res.Summary.Tracks) != fixture.NormalTrackCount {
+		return false
+	}
+	if len(res.Summary.Samples) != fixture.NormalSampleCount {
+		return false
+	}
+	for _, s := range res.Summary.Samples {
+		if s.ByteDelta != 0 {
+			return false
+		}
+	}
+	if res.Verification.DurationErr.Cmp(clock.OneMicrosecond()) > 0 {
+		return false
+	}
+	return true
+}
+
+// EnsureWorkDir creates a disposable working directory for the demo.
+func EnsureWorkDir(base string) (string, error) {
+	if base == "" {
+		var err error
+		base, err = os.MkdirTemp("", "mediacross-")
+		if err != nil {
+			return "", report.New(report.StageMux, report.ClassIO,
+				"cannot create a working directory").Wrap(err)
+		}
+	}
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		return "", report.New(report.StageMux, report.ClassIO,
+			"cannot create the working directory").Wrap(err)
+	}
+	return base, nil
+}

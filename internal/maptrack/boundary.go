@@ -125,10 +125,10 @@ func (p *SegmentPlan) newSegment(in PlanInput, cursor *clock.Rational, first *bo
 	if err != nil {
 		return nil, report.AsFault(err).WithSource(in.Source).WithTrack(in.SourceID)
 	}
-	corr, err := mediaOriginOf(track, in.Source)
-	if err != nil {
-		return nil, err
-	}
+	// The edit list is carried to the output unchanged, so it is the single
+	// carrier of the media origin. Applying it here as well would double-count
+	// it and shift every sample by the edit's start.
+	corr := clock.Zero()
 	ts, err := base.WithCorrection(corr, p.OutputScale)
 	if err != nil {
 		return nil, report.AsFault(err).WithSource(in.Source).WithTrack(in.SourceID)
@@ -314,25 +314,4 @@ func findMarker(markers []SwitchMarker, index int) *SwitchMarker {
 		}
 	}
 	return nil
-}
-
-func mediaOriginOf(track *demux.Track, source string) (clock.Rational, error) {
-	if len(track.Edits) == 0 {
-		return clock.Zero(), nil
-	}
-	movieScale := track.MovieTimescale
-	if movieScale == 0 {
-		movieScale = track.Timescale
-	}
-	for _, e := range track.Edits {
-		if e.Empty() {
-			continue
-		}
-		mt, err := clock.NewRational(e.MediaTime, int64(track.Timescale))
-		if err != nil {
-			return clock.Rational{}, report.AsFault(err).WithSource(source).WithTrack(track.ID)
-		}
-		return mt.Neg(), nil
-	}
-	return clock.Zero(), nil
 }
