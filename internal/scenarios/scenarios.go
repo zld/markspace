@@ -443,7 +443,7 @@ func (r *Runner) caseCueRange() (Result, error) {
 	vtt := filepath.Join(fixDir, "out-of-range.vtt")
 	// The two in-range cues mirror the SRT exactly, so the only defect is the
 	// out-of-range cue at 9s (media is 2s) and no false conflict appears.
-	body := "WEBVTT\n\n00:00.520 --> 00:01.520\nOpening line\n\n00:01.600 --> 00:02.000\nClosing line\n\n00:09.000 --> 00:12.000\nBeyond media\n"
+	body := "WEBVTT\n\n00:00.528 --> 00:01.520\nOpening line\n\n00:01.600 --> 00:02.000\nClosing line\n\n00:09.000 --> 00:12.000\nBeyond media\n"
 	if err := os.WriteFile(vtt, []byte(body), 0o644); err != nil {
 		return Result{}, err
 	}
