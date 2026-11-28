@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"sort"
 
@@ -130,16 +131,22 @@ func (o Options) maxDepth() int {
 	return 16
 }
 
-// containerTypes are boxes whose payload is a sequence of child boxes.
+// containerTypes are boxes whose payload is a sequence of child boxes. Free
+// and skip boxes are padding and are deliberately not descended into.
 var containerTypes = map[string]bool{
 	"moov": true, "trak": true, "mdia": true, "minf": true, "stbl": true,
 	"edts": true, "dinf": true, "moof": true, "traf": true, "mvex": true,
-	"udta": true, "ilst": true, "meta": true, "skip": true, "free": false,
+	"udta": true, "ilst": true, "meta": true,
 }
 
-// metadataRoots are boxes excluded from the container layout signature so a
-// metadata-only edit does not force a container reindex.
-var metadataRoots = map[string]bool{"udta": true, "meta": true, "ilst": true, "free": true, "skip": true}
+// metadataRoots are boxes excluded from the container layout signature and
+// hashed as metadata, so a metadata-only edit does not force a reindex.
+// Padding boxes (free/skip) are excluded from both signatures: padding is not
+// content and must not perturb a digest.
+var metadataRoots = map[string]bool{"udta": true, "meta": true, "ilst": true}
+
+// paddingTypes are layout-neutral padding boxes.
+var paddingTypes = map[string]bool{"free": true, "skip": true}
 
 type trackBuilder struct {
 	trackID uint32
@@ -472,7 +479,8 @@ func (idx *Index) applyProbe(p *mp4lib.ProbeInfo, builders []*trackBuilder) {
 	_ = byID
 }
 
-// scaleToNs converts a count of timescale ticks to nanoseconds.
+// scaleToNs converts a count of timescale ticks to nanoseconds, saturating
+// rather than overflowing on absurd durations.
 func scaleToNs(v uint64, timescale uint32) int64 {
 	if timescale == 0 {
 		return 0
@@ -480,11 +488,15 @@ func scaleToNs(v uint64, timescale uint32) int64 {
 	// Split whole seconds to avoid overflow on long durations.
 	sec := v / uint64(timescale)
 	rem := v % uint64(timescale)
-	if sec > uint64(clock.Second)*10 {
-		// Beyond ~317 years: saturate rather than overflow.
-		return int64(^uint64(0) >> 1)
+	maxSec := uint64(math.MaxInt64) / uint64(clock.Second)
+	if sec > maxSec {
+		return math.MaxInt64
 	}
-	return int64(sec)*clock.Second + int64(rem)*clock.Second/int64(timescale)
+	ns := int64(sec)*clock.Second + int64(rem)*clock.Second/int64(timescale)
+	if ns < 0 {
+		return math.MaxInt64
+	}
+	return ns
 }
 
 // computeDigests fills the three independent SHA-256 digests. The meta
@@ -508,7 +520,7 @@ func (idx *Index) computeDigests(r ReadSeekerAt) error {
 	h := sha256.New()
 	writePart(h, "container")
 	for _, t := range idx.topSeq {
-		if metadataRoots[t] {
+		if metadataRoots[t] || paddingTypes[t] {
 			continue
 		}
 		writePart(h, t)

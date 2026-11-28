@@ -106,3 +106,21 @@ func TestFingerprintIncludesProcessor(t *testing.T) {
 		t.Fatalf("processor=%q", fp.Processor)
 	}
 }
+
+func TestPaddingIsLayoutNeutral(t *testing.T) {
+	dir := t.TempDir()
+	base := fixture.VideoSpec{FPS: clock.Rate25, Frames: 10, Timescale: 25000, SampleSize: 256}
+	a := indexSpec(t, dir, "a.mp4", base)
+	spec := base
+	spec.ExtraFreeBytes = 64
+	b := indexSpec(t, dir, "b.mp4", spec)
+	if a.ContentDigest != b.ContentDigest {
+		t.Fatal("padding must not change the content digest")
+	}
+	if a.MetadataDigest != b.MetadataDigest {
+		t.Fatal("padding must not change the metadata digest")
+	}
+	if a.ContainerDigest != b.ContainerDigest {
+		t.Fatal("padding must not change the container digest")
+	}
+}
