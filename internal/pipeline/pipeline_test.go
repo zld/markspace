@@ -1,11 +1,8 @@
 package pipeline
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
-	"mediacross/internal/clock"
 	"mediacross/internal/fixture"
 	"mediacross/internal/report"
 	"mediacross/internal/task"
@@ -308,8 +305,3 @@ func TestRecoveryIsObservableThroughTaskRun(t *testing.T) {
 		t.Fatal("replay digest differs")
 	}
 }
-
-func oneMicro() clock.Rational { return clock.OneMicrosecond() }
-
-var _ = os.Getenv
-var _ = filepath.Join
