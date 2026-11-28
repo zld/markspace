@@ -119,9 +119,10 @@ func printOutcome(w *os.File, o *pipeline.CaseOutcome) {
 			t.ID, t.Kind, t.Codec, t.Timescale, t.Samples)
 	}
 	for _, r := range sum.Samples {
-		fmt.Fprintf(w, "sample source=%s track=%d sample=%d output_index=%d input_offset=%d output_offset=%d pts_raw=%d pts_fixed=%d correction_ticks=%d output_ticks=%d byte_delta=%d sha256=%s\n",
+		fmt.Fprintf(w, "sample source=%s track=%d sample=%d output_index=%d input_offset=%d output_offset=%d pts_raw=%d pts_fixed=%d source_timescale=%d correction_ticks=%d output_ticks=%d byte_delta=%d sha256=%s\n",
 			r.Source, r.Track, r.Sample, r.OutputIndex, r.InputOffset, r.OutputOffset,
-			r.PTSRaw, r.PTSFixed, r.CorrectionTicks, r.OutputTicks, r.ByteDelta, r.SHA256)
+			r.PTSRaw, r.PTSFixed, r.SourceTimescale, r.CorrectionTicks, r.OutputTicks,
+			r.ByteDelta, r.SHA256)
 	}
 	for _, m := range sum.Mappings {
 		fmt.Fprintf(w, "mapping source=%s source_track=%d target_track=%d raw_start_pts=%d fixed_start_pts=%d offset=%d\n",

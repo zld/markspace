@@ -37,8 +37,11 @@ func TestNormalCaseMeetsDocumentedExpectations(t *testing.T) {
 			t.Fatalf("sample hash is %d chars", len(s.SHA256))
 		}
 	}
-	if out.Result.Verification.DurationErr.Cmp(oneMicro()) > 0 {
-		t.Fatalf("duration error %s", out.Result.Verification.DurationErr)
+	// Writing at the common timescale makes every duration exactly
+	// representable, so the measured error must be exactly zero, not merely
+	// within one microsecond.
+	if !out.Result.Verification.DurationErr.IsZero() {
+		t.Fatalf("duration error %s, want 0", out.Result.Verification.DurationErr)
 	}
 	if len(sum.Digest()) != 64 {
 		t.Fatalf("digest is %d chars", len(sum.Digest()))
@@ -75,6 +78,10 @@ func TestBoundaryCaseRepairsWrapAndListsCorrections(t *testing.T) {
 	repaired := 0
 	prevOut := int64(-1)
 	for _, s := range out.Result.Summary.Samples {
+		// Provenance in the source timescale must add up exactly.
+		if s.PTSFixed+s.CorrectionTicks < 0 {
+			t.Fatalf("corrected source ticks went negative at %+v", s)
+		}
 		if s.CorrectionTicks != 0 {
 			corrected++
 		}
@@ -86,10 +93,12 @@ func TestBoundaryCaseRepairsWrapAndListsCorrections(t *testing.T) {
 				t.Fatalf("wrap repair must raise the value by a modulus period: raw=%d fixed=%d", s.PTSRaw, s.PTSFixed)
 			}
 		}
-		// The written value must be the converted typed value plus the recorded
-		// correction, in the same unit.
-		if s.PTSFixed+s.CorrectionTicks != s.OutputTicks {
-			t.Fatalf("provenance does not add up at %+v", s)
+		// output_ticks is the corrected source value converted to the output
+		// timescale (720000 here, an exact multiple of every source rate).
+		correctedTicks := s.PTSFixed + s.CorrectionTicks
+		wantOut := correctedTicks * 720000 / int64(s.SourceTimescale)
+		if s.OutputTicks != wantOut {
+			t.Fatalf("output_ticks=%d, want %d (corrected %d at rate %d)", s.OutputTicks, wantOut, correctedTicks, s.SourceTimescale)
 		}
 		if s.OutputTicks <= prevOut {
 			t.Fatalf("timeline is not strictly increasing at %+v", s)

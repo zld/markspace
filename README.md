@@ -55,8 +55,16 @@ sample, that:
 
 - the payload SHA-256 equals its source sample's;
 - the byte delta is exactly zero;
-- the duration error is within one microsecond where the track's tick is fine
-  enough to represent it (coarser tracks are held to half a tick).
+- the duration error is within one microsecond; because the output is written at
+  the least common multiple of every source timescale, each sample duration is
+  exactly representable and the measured error is zero.
+
+Each sample row reports `pts_raw`, `pts_fixed` and `correction_ticks` in the
+source track's ticks (`source_timescale`), and `output_ticks` in the output
+track's ticks. The relation
+`output_ticks = (pts_fixed + correction_ticks) * output_scale / source_timescale`
+holds exactly, so the recovery of a sample's original value never depends on
+the muxer's arithmetic.
 
 ## Idempotent retry
 

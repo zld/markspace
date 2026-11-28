@@ -380,7 +380,20 @@ func buildStbl(tr TrackSource, offsets, sizes []uint32) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		c := item.Sample.PTS - item.Sample.DTS
+		// The composition offset is expressed in source ticks in the demux
+		// table, so convert it to the output track's timescale before use.
+		srcDTS := item.Sample.DTS
+		dBase := clock.FromInt(srcDTS)
+		if item.Track.Timescale != 0 {
+			if r, err := clock.NewRational(srcDTS, int64(item.Track.Timescale)); err == nil {
+				dBase = r
+			}
+		}
+		dOut, err := dBase.RescaleRounded(tr.Timescale)
+		if err != nil {
+			return nil, report.AsFault(err)
+		}
+		c := pts - dOut
 		if c < 0 {
 			c = 0
 		}
@@ -424,7 +437,20 @@ func buildStbl(tr TrackSource, offsets, sizes []uint32) ([]byte, error) {
 		if i < len(tr.Timeline)-1 {
 			delta = dts[i+1] - dts[i]
 		} else {
-			delta = tr.Timeline[i].Sample.Duration
+			// The last sample's duration fixes the file length, so convert it
+			// from its source timescale to the output track's timescale.
+			dur := tr.Timeline[i].Sample.Duration
+			base := clock.FromInt(dur)
+			if tr.Timeline[i].Track.Timescale != 0 {
+				if r, err := clock.NewRational(dur, int64(tr.Timeline[i].Track.Timescale)); err == nil {
+					base = r
+				}
+			}
+			scaled, err := base.RescaleRounded(tr.Timescale)
+			if err != nil {
+				return nil, report.AsFault(err)
+			}
+			delta = scaled
 		}
 		if delta < 0 {
 			return nil, report.New(report.StageMux, report.ClassInvalidTimestamp,

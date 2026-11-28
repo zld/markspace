@@ -408,10 +408,14 @@ func (c *caseState) buildTrackSources() ([]mux.TrackSource, error) {
 		}
 		first := plan.Segments[0].Track
 		src := mux.TrackSource{
-			ID:              target,
-			Kind:            first.Kind,
-			Codec:           first.Codec,
-			Timescale:       first.Timescale,
+			ID:    target,
+			Kind:  first.Kind,
+			Codec: first.Codec,
+			// The output track uses the common timescale so every source
+			// duration is exactly representable, even when segments originate
+			// at different rates. Writing at a source rate instead could round
+			// and exceed the one-microsecond duration bound.
+			Timescale:       scale,
 			MovieTimescale:  first.MovieTimescale,
 			SampleEntry:     first.SampleEntry,
 			Edits:           first.Edits,
@@ -420,9 +424,6 @@ func (c *caseState) buildTrackSources() ([]mux.TrackSource, error) {
 			Height:          first.Height,
 			Channels:        first.Channels,
 			AudioSampleRate: first.SampleRate,
-		}
-		if src.Timescale == 0 {
-			src.Timescale = scale
 		}
 		for _, item := range plan.Timeline {
 			seg := plan.Segments[item.Segment]
@@ -566,7 +567,7 @@ func (c *caseState) populateSummary() {
 			ID:        target,
 			Kind:      string(first.Kind),
 			Codec:     first.Codec,
-			Timescale: first.Timescale,
+			Timescale: plan.OutputScale,
 			Samples:   len(plan.Timeline),
 		})
 		for outIdx, item := range plan.Timeline {
@@ -579,13 +580,14 @@ func (c *caseState) populateSummary() {
 			// own tick base, so the original offset stays recoverable.
 			// OutputTicks is the value written to the file, in the output
 			// track's timescale, so it can be compared to the file directly.
-			writtenTS, err := item.TS.WithOutputScale(first.Timescale)
+			writtenTS, err := item.TS.WithOutputScale(plan.OutputScale)
 			if err != nil {
 				continue
 			}
-			// Express the applied correction in the output track's timescale, so
-			// "converted + correction = written" holds in one unit.
-			corrTicks, err := seg.Offset.RescaleRounded(first.Timescale)
+			// Express the applied correction in the source track's timescale so
+			// CorrectedSourceTicks = PTSFixed + CorrectionTicks is checkable in
+			// one unit; output_ticks is the conversion of that corrected value.
+			corrTicks, err := seg.Offset.RescaleRounded(seg.Track.Timescale)
 			if err != nil {
 				corrTicks = 0
 			}
@@ -598,6 +600,7 @@ func (c *caseState) populateSummary() {
 				OutputOffset:    0, // filled by verification when present
 				PTSRaw:          item.Sample.RawPTS,
 				PTSFixed:        item.Sample.PTS,
+				SourceTimescale: seg.Track.Timescale,
 				CorrectionTicks: corrTicks,
 				OutputTicks:     writtenTS.OutTicks(),
 				ByteDelta:       0,

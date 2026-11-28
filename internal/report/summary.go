@@ -33,12 +33,15 @@ type SampleRow struct {
 	OutputOffset int64
 	PTSRaw       int64
 	PTSFixed     int64
-	// CorrectionTicks is the boundary correction applied to this sample, in
-	// source ticks. It is zero before any source switch.
+	// SourceTimescale is the tick rate PTSRaw, PTSFixed and CorrectionTicks are
+	// expressed in.
+	SourceTimescale uint32
+	// CorrectionTicks is the boundary or origin correction applied to this
+	// sample, in source ticks. CorrectedSourceTicks = PTSFixed + CorrectionTicks.
 	CorrectionTicks int64
 	// OutputTicks is the value written to the file, in the output track's
-	// timescale. It satisfies OutputTicks = PTSFixed + CorrectionTicks when the
-	// output track shares the source timescale.
+	// timescale. It equals round(CorrectedSourceTicks * OutputTimescale /
+	// SourceTimescale).
 	OutputTicks int64
 	ByteDelta   int64
 	SHA256      string
@@ -189,9 +192,10 @@ func (s *Summary) writeCanonical(w io.Writer) {
 		return a.OutputIndex < b.OutputIndex
 	})
 	for _, r := range samples {
-		fmt.Fprintf(w, "sample\x00%s\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%s\n",
+		fmt.Fprintf(w, "sample\x00%s\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%s\n",
 			r.Source, r.Track, r.OutputIndex, r.Sample, r.InputOffset, r.OutputOffset,
-			r.PTSRaw, r.PTSFixed, r.CorrectionTicks, r.OutputTicks, r.ByteDelta, r.SHA256)
+			r.PTSRaw, r.PTSFixed, r.SourceTimescale, r.CorrectionTicks, r.OutputTicks,
+			r.ByteDelta, r.SHA256)
 	}
 	for _, m := range s.Mappings {
 		fmt.Fprintf(w, "mapping\x00%s\x00%d\x00%d\x00%d\x00%d\x00%d\n",
