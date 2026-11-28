@@ -135,7 +135,9 @@ func runBoundary(workDir string) (*CaseOutcome, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := WriteFixtures(dir, "cam-b.mp4", fixture.MP4Normal())
+	// The second source wraps its 32-bit timestamps exactly once, so the
+	// unique-only unwrapper must repair it without a silent shift.
+	b, err := WriteFixtures(dir, "cam-b.rtp", fixture.RTPWrapped())
 	if err != nil {
 		return nil, err
 	}
@@ -153,18 +155,21 @@ func runBoundary(workDir string) (*CaseOutcome, error) {
 		out.NotRecovered = true
 		return out, nil
 	}
-	fixed := 0
-	rawListed := 0
+	corrected := 0
+	wrapRepaired := 0
 	for _, s := range res.Summary.Samples {
 		if s.CorrectionTicks != 0 {
-			fixed++
-			if s.PTSRaw != 0 {
-				rawListed++
-			}
+			corrected++
+		}
+		// A wrapped sample's raw value (near the 32-bit modulus) differs from
+		// its repaired value, so both the original time and the repair show.
+		if s.PTSFixed != s.PTSRaw && s.Source == "cam-b" {
+			wrapRepaired++
 		}
 	}
-	out.Note = fmt.Sprintf("%d samples carry a non-zero correction, %d list a non-zero raw pts", fixed, rawListed)
-	out.Passed = fixed > 0 && rawListed > 0 && res.Verification != nil
+	out.Note = fmt.Sprintf("%d samples carry a non-zero switch correction, %d wrapped samples repaired",
+		corrected, wrapRepaired)
+	out.Passed = corrected > 0 && wrapRepaired > 0 && res.Verification != nil
 	return out, nil
 }
 
@@ -177,12 +182,12 @@ func runRecover(workDir string) (*CaseOutcome, error) {
 	// The first attempt reads a source that is missing its declared video
 	// track, so the plan stage fails and the mux stage is blocked. The retry
 	// reads the complete source with the same ledger.
-	broken := fixture.MP4WithoutTrack(1)
-	b, err := WriteFixtures(dir, "cam-b-broken.mp4", broken)
+	broken := fixture.RTPOtherSSRC()
+	b, err := WriteFixtures(dir, "cam-b-broken.rtp", broken)
 	if err != nil {
 		return nil, err
 	}
-	good, err := WriteFixtures(dir, "cam-b.mp4", fixture.MP4Normal())
+	good, err := WriteFixtures(dir, "cam-b.rtp", fixture.RTPWrapped())
 	if err != nil {
 		return nil, err
 	}

@@ -123,66 +123,73 @@ func (p *SegmentPlan) newSegment(in PlanInput, cursor *clock.Rational, first *bo
 	if err != nil {
 		return nil, report.AsFault(err).WithSource(in.Source).WithTrack(in.SourceID)
 	}
-	// The edit list is carried to the output unchanged, so it is the single
-	// carrier of the media origin. Applying it here as well would double-count
-	// it and shift every sample by the edit's start.
-	corr := clock.Zero()
-	ts, err := base.WithCorrection(corr, p.OutputScale)
+	// origin rebases this segment's own first timestamp to media time zero when
+	// the source has no edit list. MP4 sources place their origin in an edit
+	// list (carried to the output unchanged); stream sources carry an arbitrary
+	// absolute clock. The origin is folded into the segment's total offset so
+	// the timeline never loses it.
+	origin := clock.Zero()
+	if len(track.Edits) == 0 {
+		if mv, err := base.MediaValue(); err == nil && !mv.IsZero() {
+			origin = mv.Neg()
+		}
+	}
+	startMedia, err := base.MediaValue()
 	if err != nil {
 		return nil, report.AsFault(err).WithSource(in.Source).WithTrack(in.SourceID)
 	}
-	var offset clock.Rational
+	startMedia, err = startMedia.Add(origin) // rebased start, always zero unless edited
+	if err != nil {
+		return nil, err
+	}
+
+	var total clock.Rational
 	explicit := false
 	reason := "media start"
-	switch {
-	case *first:
-		offset = corr
+	if *first {
+		total = origin
 		*first = false
-	default:
-		// Determine whether an explicit marker declares this boundary.
+	} else {
 		marker := findMarker(in.Markers, 0)
-		if marker != nil && marker.Continue {
-			// Gapless continuation: the new source starts where the previous
-			// segment ended, regardless of its own first timestamp.
-			startMedia, err := ts.MediaValue()
-			if err != nil {
-				return nil, err
-			}
-			offset, err = cursor.Sub(startMedia)
-			if err != nil {
-				return nil, err
-			}
-			if offset.Sign() < 0 {
-				return nil, report.New(report.StageMapping, report.ClassJumpAmbiguity,
-					"gapless continuation would move the timeline backward").
-					WithSource(in.Source).WithTrack(in.SourceID)
-			}
+		// Position the new segment relative to the previous segment's end. A
+		// gapless continuation must not push the timeline backward; a plain
+		// continuation at the same position is allowed.
+		rel, err := cursor.Sub(startMedia)
+		if err != nil {
+			return nil, err
+		}
+		if rel.Sign() < 0 {
+			return nil, report.New(report.StageMapping, report.ClassJumpAmbiguity,
+				"segment starts before the previous segment ended").
+				WithSource(in.Source).WithTrack(in.SourceID)
+		}
+		total, err = origin.Add(rel)
+		if err != nil {
+			return nil, err
+		}
+		if marker != nil {
 			explicit = true
-			reason = "explicit switch"
+			if marker.Continue {
+				reason = "explicit switch"
+			} else {
+				reason = "explicit marker"
+			}
 		} else {
-			startMedia, err := ts.MediaValue()
-			if err != nil {
-				return nil, err
-			}
-			offset, err = cursor.Sub(startMedia)
-			if err != nil {
-				return nil, err
-			}
-			explicit = marker != nil
 			reason = "implicit continuation"
 		}
 	}
-	applied, err := offset.RescaleRounded(p.OutputScale)
+	applied, err := total.RescaleRounded(p.OutputScale)
 	if err != nil {
 		return nil, report.AsFault(err).WithSource(in.Source).WithTrack(in.SourceID)
 	}
+
 	// End of this segment on the timeline: last sample start + its duration.
 	last := track.Samples[len(track.Samples)-1]
 	lastTS, err := clock.NewTimestamp(last.PTS, track.Timescale)
 	if err != nil {
 		return nil, report.AsFault(err).WithSource(in.Source).WithTrack(in.SourceID)
 	}
-	lastTS, err = lastTS.WithCorrection(offset, p.OutputScale)
+	lastTS, err = lastTS.WithCorrection(total, p.OutputScale)
 	if err != nil {
 		return nil, report.AsFault(err).WithSource(in.Source).WithTrack(in.SourceID)
 	}
@@ -206,7 +213,7 @@ func (p *SegmentPlan) newSegment(in PlanInput, cursor *clock.Rational, first *bo
 		Asset:        in.Asset,
 		StartIndex:   0,
 		EndIndex:     len(track.Samples),
-		Offset:       offset,
+		Offset:       total,
 		AppliedTicks: applied,
 		Explicit:     explicit,
 		Reason:       reason,

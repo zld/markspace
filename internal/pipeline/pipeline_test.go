@@ -63,7 +63,7 @@ func TestDamagedCaseLocatesTruncation(t *testing.T) {
 	}
 }
 
-func TestBoundaryCaseListsCorrectionsAndRawPTS(t *testing.T) {
+func TestBoundaryCaseRepairsWrapAndListsCorrections(t *testing.T) {
 	out, err := RunCase("boundary", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -72,16 +72,30 @@ func TestBoundaryCaseListsCorrectionsAndRawPTS(t *testing.T) {
 		t.Fatalf("boundary did not pass: %q", out.Note)
 	}
 	corrected := 0
+	repaired := 0
+	prevOut := int64(-1)
 	for _, s := range out.Result.Summary.Samples {
 		if s.CorrectionTicks != 0 {
 			corrected++
-			if s.PTSRaw == 0 {
-				t.Fatalf("corrected sample has no raw PTS: %+v", s)
+		}
+		// A wrapped sample's raw 32-bit value differs from its repaired value by
+		// at least one modulus period.
+		if s.PTSFixed != s.PTSRaw {
+			repaired++
+			if s.PTSFixed < s.PTSRaw+int64(1)<<31 {
+				t.Fatalf("wrap repair must raise the value by a modulus period: raw=%d fixed=%d", s.PTSRaw, s.PTSFixed)
 			}
 		}
+		if s.OutputTicks <= prevOut {
+			t.Fatalf("timeline is not strictly increasing at %+v", s)
+		}
+		prevOut = s.OutputTicks
 	}
 	if corrected == 0 {
-		t.Fatal("boundary case applied no corrections")
+		t.Fatal("boundary case applied no switch corrections")
+	}
+	if repaired == 0 {
+		t.Fatal("boundary case repaired no wrapped timestamps")
 	}
 }
 
@@ -250,8 +264,8 @@ func TestTSAndRTPInputsFlowThroughPipeline(t *testing.T) {
 func TestRecoveryIsObservableThroughTaskRun(t *testing.T) {
 	dir := t.TempDir()
 	a, _ := WriteFixtures(dir, "a.mp4", fixture.MP4Normal())
-	bad, _ := WriteFixtures(dir, "b-bad.mp4", fixture.MP4WithoutTrack(1))
-	good, _ := WriteFixtures(dir, "b-good.mp4", fixture.MP4Normal())
+	bad, _ := WriteFixtures(dir, "b-bad.rtp", fixture.RTPOtherSSRC())
+	good, _ := WriteFixtures(dir, "b-good.rtp", fixture.RTPWrapped())
 	m := RecoverManifest()
 	ledger := task.NewMemoryLedger()
 	first, err := Execute(Request{Manifest: m, Paths: map[string]string{"cam-a": a, "cam-b": bad},
@@ -267,8 +281,9 @@ func TestRecoveryIsObservableThroughTaskRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("retry failed: %v", err)
 	}
-	if len(second.Summary.Samples) != 8 {
-		t.Fatalf("recovered samples = %d, want 8", len(second.Summary.Samples))
+	// Four video samples from cam-a plus six RTP samples from cam-b.
+	if len(second.Summary.Samples) != 10 {
+		t.Fatalf("recovered samples = %d, want 10", len(second.Summary.Samples))
 	}
 	third, err := Execute(Request{Manifest: m, Paths: map[string]string{"cam-a": a, "cam-b": good},
 		OutDir: dir, OutputName: "r.mp4", Ledger: ledger})

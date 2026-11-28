@@ -243,11 +243,10 @@ func buildTSTracks(streams map[uint16]*tsStream, opts Options) []*Track {
 			SampleEntry:    synthesizeSampleEntry(info.codec, info.kind, opts.TSClockHz),
 		}
 		track.Samples = make([]Sample, 0, len(st.samples))
-		// Stream timestamps carry an arbitrary absolute base (especially RTP).
-		// The presented stream begins at its first timestamp, so samples are
-		// rebased to zero while each sample's original value is retained in
-		// RawPTS for traceability and reporting.
-		basePTS := st.samples[0].pts
+		// Stream timestamps are absolute (RTP in particular carries an arbitrary
+		// base). The sample keeps its unwrapped value here; the mapping stage
+		// decides where the presented timeline begins and records any origin
+		// shift as an explicit correction.
 		for i := range st.samples {
 			s := st.samples[i]
 			var dur int64
@@ -257,23 +256,19 @@ func buildTSTracks(streams map[uint16]*tsStream, opts Options) []*Track {
 					dur = 0
 				}
 			}
-			rel := s.pts - basePTS
-			if rel < 0 {
-				rel = 0
-			}
 			track.Samples = append(track.Samples, Sample{
 				Index:     i,
 				Offset:    s.offset,
 				Size:      int64(len(s.data)),
-				DTS:       rel,
-				PTS:       rel,
+				DTS:       s.pts,
+				PTS:       s.pts,
 				RawPTS:    s.rawPTS,
 				Duration:  dur,
 				Sync:      true,
 				DescIndex: 1,
 			})
-			if rel+dur > track.Duration {
-				track.Duration = rel + dur
+			if s.pts+dur > track.Duration {
+				track.Duration = s.pts + dur
 			}
 		}
 		tracks = append(tracks, track)
@@ -494,7 +489,6 @@ func demuxRTP(sec *io.SectionReader, ra io.ReaderAt, size int64, sourceID string
 		return nil, report.AsFault(uerr).WithSource(sourceID)
 	}
 	u.Seed(uint64(stamps[0]))
-	basePTS := int64(stamps[0])
 	track := &Track{
 		ID:             ssrc,
 		Kind:           KindVideo,
@@ -521,19 +515,15 @@ func demuxRTP(sec *io.SectionReader, ra io.ReaderAt, size int64, sourceID string
 			}
 			fixed = res.Fixed
 		}
-		rel := fixed - basePTS
-		if rel < 0 {
-			rel = 0
-		}
 		if i > 0 {
-			track.Samples[i-1].Duration = rel - track.Samples[i-1].PTS
+			track.Samples[i-1].Duration = fixed - track.Samples[i-1].PTS
 		}
 		track.Samples = append(track.Samples, Sample{
 			Index:     i,
 			Offset:    offsets[i],
 			Size:      int64(len(pkt.Payload)),
-			DTS:       rel,
-			PTS:       rel,
+			DTS:       fixed,
+			PTS:       fixed,
 			RawPTS:    raw,
 			Sync:      pkt.Marker || i == 0,
 			DescIndex: 1,

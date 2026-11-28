@@ -49,20 +49,22 @@ func DamagedManifest() *Manifest {
 	return m
 }
 
-// BoundaryManifest joins two sources with an explicit switch on a video target.
+// BoundaryManifest joins an MP4 source and an RTP source whose 32-bit
+// timestamps wrap, with an explicit switch marker on a video target. The two
+// tracks share the hvc1 codec so they can form a single output track.
 func BoundaryManifest() *Manifest {
 	return &Manifest{
 		Case: "boundary",
 		Sources: []SourceDecl{
 			{ID: "cam-a", Format: "mp4", Node: "node-a"},
-			{ID: "cam-b", Format: "mp4", Node: "node-b"},
+			{ID: "cam-b", Format: "rtp+ts", Node: "node-b"},
 		},
 		Tracks: []TrackDecl{
-			{Source: "cam-a", TrackID: 1, TargetID: 1, Kind: "video", Codec: "avc1", Order: 0},
-			{Source: "cam-b", TrackID: 1, TargetID: 1, Kind: "video", Codec: "avc1", Order: 1},
+			{Source: "cam-a", TrackID: 3, TargetID: 1, Kind: "video", Codec: "hvc1", Order: 0},
+			{Source: "cam-b", TrackID: fixture.RTPSSRC, TargetID: 1, Kind: "video", Codec: "hvc1", Order: 1},
 		},
 		Switches: []SwitchDecl{
-			{Target: 1, Source: "cam-b", TrackID: 1, Continue: true},
+			{Target: 1, Source: "cam-b", TrackID: fixture.RTPSSRC, Continue: true},
 		},
 	}
 }

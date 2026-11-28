@@ -368,35 +368,38 @@ func buildStbl(tr TrackSource, offsets, sizes []uint32) ([]byte, error) {
 	children = append(children, stsdBytes)
 
 	// Reconstruct the decode timeline from the output presentation timestamps
-	// and each sample's original composition offset. This keeps PTS exact:
-	// stts carries decode deltas and ctts carries the composition offset.
-	type timing struct {
-		dts  int64
-		ctts int64
-	}
-	timings := make([]timing, len(tr.Timeline))
-	var prevPTS int64
-	havePrev := false
+	// and each sample's original composition offset. stts carries the decode
+	// deltas (so a source-switch gap is preserved), and ctts carries the
+	// composition offset, so the planned presentation time is reproduced
+	// exactly rather than approximated.
+	dts := make([]int64, len(tr.Timeline))
+	comp := make([]int64, len(tr.Timeline))
+	var outputPTSPrev int64
 	for i, item := range tr.Timeline {
 		pts, err := outputPTS(item, tr.Timescale)
 		if err != nil {
 			return nil, err
 		}
-		comp := item.Sample.PTS - item.Sample.DTS
-		if comp < 0 {
-			comp = 0
+		c := item.Sample.PTS - item.Sample.DTS
+		if c < 0 {
+			c = 0
 		}
-		// Sample tables begin at decode time zero. A non-zero composition
-		// timestamp is expressed by ctts; a non-zero media origin is expressed
-		// by the edit list, not by shifting the table.
-		timings[i] = timing{dts: pts, ctts: comp}
-		if havePrev && pts <= prevPTS {
+		d := pts - c
+		if d < 0 {
+			d = 0
+		}
+		dts[i], comp[i] = d, c
+		if i > 0 && d <= dts[i-1] {
 			return nil, report.New(report.StageMux, report.ClassInvalidTimestamp,
-				"output timestamp %d is not after %d", pts, prevPTS).
+				"output decode time %d is not after %d", d, dts[i-1]).
 				WithTrack(tr.ID).WithSample(int64(i))
 		}
-		prevPTS = pts
-		havePrev = true
+		if i > 0 && pts <= outputPTSPrev {
+			return nil, report.New(report.StageMux, report.ClassInvalidTimestamp,
+				"output presentation time %d is not after %d", pts, outputPTSPrev).
+				WithTrack(tr.ID).WithSample(int64(i))
+		}
+		outputPTSPrev = pts
 	}
 
 	stts := &mp4.Stts{}
@@ -407,13 +410,25 @@ func buildStbl(tr TrackSource, offsets, sizes []uint32) ([]byte, error) {
 		}
 		stts.Entries = append(stts.Entries, mp4.SttsEntry{SampleCount: count, SampleDelta: delta})
 	}
+	// MP4 decode time starts at zero for the first sample, so the first sample's
+	// decode time must already be zero; any media origin belongs in the edit
+	// list. Each stts delta is then the gap to the next decode time; the final
+	// delta is the last sample's real duration, which fixes the file length.
+	if len(tr.Timeline) > 0 && dts[0] != 0 {
+		return nil, report.New(report.StageMux, report.ClassTimebaseAmbiguity,
+			"first output sample has non-zero decode time %d; a media origin must be "+
+				"carried by an edit list", dts[0]).WithTrack(tr.ID)
+	}
 	for i := range tr.Timeline {
-		// stts deltas are per-sample durations. The decode timeline starts at
-		// zero; a non-zero media origin is carried by the edit list.
-		delta := tr.Timeline[i].Sample.Duration
+		var delta int64
+		if i < len(tr.Timeline)-1 {
+			delta = dts[i+1] - dts[i]
+		} else {
+			delta = tr.Timeline[i].Sample.Duration
+		}
 		if delta < 0 {
 			return nil, report.New(report.StageMux, report.ClassInvalidTimestamp,
-				"sample %d has negative duration", i).WithTrack(tr.ID).WithSample(int64(i))
+				"sample %d has negative decode duration", i).WithTrack(tr.ID).WithSample(int64(i))
 		}
 		appendDelta(1, uint32(delta))
 	}
@@ -422,20 +437,20 @@ func buildStbl(tr TrackSource, offsets, sizes []uint32) ([]byte, error) {
 
 	// ctts is written only when a composition offset is present.
 	needsCtts := false
-	for _, t := range timings {
-		if t.ctts != 0 {
+	for _, c := range comp {
+		if c != 0 {
 			needsCtts = true
 			break
 		}
 	}
 	if needsCtts {
 		ctts := &mp4.Ctts{FullBox: mp4.FullBox{Version: 1}}
-		for _, t := range timings {
-			if n := len(ctts.Entries); n > 0 && ctts.Entries[n-1].SampleOffsetV1 == int32(t.ctts) {
+		for _, c := range comp {
+			if n := len(ctts.Entries); n > 0 && ctts.Entries[n-1].SampleOffsetV1 == int32(c) {
 				ctts.Entries[n-1].SampleCount++
 				continue
 			}
-			ctts.Entries = append(ctts.Entries, mp4.CttsEntry{SampleCount: 1, SampleOffsetV1: int32(t.ctts)})
+			ctts.Entries = append(ctts.Entries, mp4.CttsEntry{SampleCount: 1, SampleOffsetV1: int32(c)})
 		}
 		ctts.EntryCount = uint32(len(ctts.Entries))
 		children = append(children, marshalBox(ctts))

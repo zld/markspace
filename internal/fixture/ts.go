@@ -193,8 +193,39 @@ func encodePESTimestamp(pts int64) []byte {
 // RTPSampleCount is the number of RTP packets the wrapped fixture contains.
 const RTPSampleCount = 6
 
+// RTPSSRC is the synchronization source of the synthetic RTP stream. It is also
+// the stream's track id.
+const RTPSSRC = 0xCAFEBABE
+
 // RTPWrapped returns a validated RTP stream whose timestamps wrap once.
 func RTPWrapped() []byte { return buildRTP(false) }
+
+// RTPOtherSSRC returns a valid RTP stream whose single SSRC differs from
+// RTPSSRC, so a manifest that declares RTPSSRC finds the declared track absent
+// while the container itself is well formed.
+func RTPOtherSSRC() []byte {
+	const other = 0x0BADF00D
+	packets := make([][]byte, 0, RTPSampleCount)
+	for i := 0; i < RTPSampleCount; i++ {
+		pkt := &rtp.Packet{
+			Header: rtp.Header{
+				Version:        2,
+				PayloadType:    96,
+				SequenceNumber: uint16(1 + i),
+				Timestamp:      uint32(90000 * (i + 1)),
+				SSRC:           other,
+				Marker:         i == RTPSampleCount-1,
+			},
+			Payload: PayloadFor(other, i, 32),
+		}
+		raw, err := pkt.Marshal()
+		if err != nil {
+			panic(err)
+		}
+		packets = append(packets, raw)
+	}
+	return packRTP(packets)
+}
 
 // RTPCorrupt returns the wrapped fixture with one packet truncated to an
 // invalid RTP header.
@@ -210,7 +241,7 @@ func buildRTP(corrupt bool) []byte {
 }
 
 func rtpPackets(corrupt bool) ([][]byte, []uint32) {
-	const ssrc = 0xCAFEBABE
+	const ssrc = RTPSSRC
 	start := uint32(0xFFFFFF00)
 	packets := make([][]byte, 0, RTPSampleCount)
 	stamps := make([]uint32, 0, RTPSampleCount)
