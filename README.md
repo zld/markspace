@@ -77,6 +77,14 @@ located fault. A fault always names the stage and carries either a byte range
 - Manifest and journal deduplicate by task and stage key; rerun order, hashes
   and status are identical.
 
+## Resource limits
+
+Every unbounded input is capped so one task cannot exhaust memory: scan bytes
+(64 MiB), units per stream (2^20), a single NAL/OBU payload (16 MiB), index rows,
+cues, boxes and stages, and artifact size (256 MiB). Stage execution is
+sequential in dependency order, so there is no unbounded worker queue to grow.
+Inputs are opened read-only and all writes stay under `<work>/out`.
+
 ## Deviation from the requested toolchain
 
 The brief specifies Go 1.23, but `github.com/pion/rtp v1.10.6` declares
