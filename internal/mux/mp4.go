@@ -60,7 +60,9 @@ type TimelineItem struct {
 // Options controls output placement.
 type Options struct {
 	// TempDir is where the intermediate file is written before the atomic
-	// rename. Empty means the destination directory.
+	// rename. Empty means the destination directory, which guarantees the
+	// rename stays within one filesystem. Pointing this at a different
+	// filesystem makes the rename non-atomic and is not recommended.
 	TempDir string
 	// MovieTimescale overrides the mvhd timescale when non-zero.
 	MovieTimescale uint32

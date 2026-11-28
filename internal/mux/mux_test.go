@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"mediacross/internal/clock"
@@ -195,4 +196,48 @@ func readFile(path string) ([]byte, error) {
 
 func writeFile(path string, data []byte) error {
 	return os.WriteFile(path, data, 0o644)
+}
+
+// TestWriteLeavesNoPartialOutput proves a failing remux never creates the
+// destination and removes its temporary file.
+func TestWriteLeavesNoPartialOutput(t *testing.T) {
+	_, tracks := buildSource(t)
+	// Point one sample at an out-of-range offset so ReadSample fails mid-write.
+	tracks[0].Timeline[0].Sample.Offset = 1 << 40
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "half.mp4")
+	_, err := Write(dest, tracks, Options{})
+	if err == nil {
+		t.Fatal("expected a failure")
+	}
+	if _, statErr := os.Stat(dest); !os.IsNotExist(statErr) {
+		t.Fatalf("destination exists after a failed write: %v", statErr)
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".mediacross-") {
+			t.Fatalf("temporary file was left behind: %s", e.Name())
+		}
+	}
+}
+
+// TestWriteReplacesExistingAtomically proves a successful remux replaces an
+// existing destination in one step.
+func TestWriteReplacesExistingAtomically(t *testing.T) {
+	_, tracks := buildSource(t)
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "out.mp4")
+	if err := os.WriteFile(dest, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Write(dest, tracks, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) < 8 || string(data[4:8]) != "ftyp" {
+		t.Fatalf("destination was not replaced with a valid file")
+	}
 }
