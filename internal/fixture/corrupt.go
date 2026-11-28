@@ -147,7 +147,9 @@ func corruptSubtitleOffset(dir string) error {
 			_ = shifted
 		}
 	}
-	cues[1] = "# shifted\n" + strings.Join(lines, "\n")
+	// Annotate after the timing line so the marker is a cue comment, not a
+	// stray text line ahead of the cue's timing.
+	cues[1] = strings.Join(append([]string{lines[0], "# shifted"}, lines[1:]...), "\n")
 	return os.WriteFile(path, []byte(strings.Join(cues, "\n\n")+"\n"), 0o644)
 }
 

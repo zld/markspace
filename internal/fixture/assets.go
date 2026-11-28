@@ -35,26 +35,40 @@ type Manifest struct {
 	BitsPerSample int    `json:"bits_per_sample"`
 	VideoBytes    int64  `json:"video_bytes"`
 	PCMBytes      int64  `json:"pcm_bytes"`
-	// Sounds maps an effect name to its start tick on the SFX PCM track.
+	// VideoTimescale is the video track clock (ticks per second).
+	VideoTimescale int64 `json:"video_timescale"`
+	AudioTimescale int64 `json:"audio_timescale"`
+	// RTPPayloadSize is the fixed payload of every dialogue packet, so packet
+	// boundaries can be recovered without a length prefix.
+	RTPPayloadSize int `json:"rtp_payload_size"`
+	// Sounds places effects on the SFX PCM track.
 	Sounds []SoundCue `json:"sounds"`
-	// Dialogue maps an anchor name to its start tick on the RTP track.
+	// Dialogue places spoken lines on the RTP dialogue track.
 	Dialogue []DialogueCue `json:"dialogue"`
 	Assets   []Asset       `json:"assets"`
 }
 
-// SoundCue is an effect placed on the SFX track.
+// SoundCue is an effect placed on the SFX PCM track. Start and End are in PCM
+// ticks; EventStart and EventEnd are the same span on the event timeline.
 type SoundCue struct {
-	Name  string `json:"name"`
-	Start int64  `json:"start_tick"`
-	End   int64  `json:"end_tick"`
+	Name       string `json:"name"`
+	Track      uint32 `json:"track"`
+	Start      int64  `json:"start_tick"`
+	End        int64  `json:"end_tick"`
+	EventStart int64  `json:"event_start"`
+	EventEnd   int64  `json:"event_end"`
 }
 
-// DialogueCue is one spoken line on the dialogue track.
+// DialogueCue is one spoken line on the RTP dialogue track. Start and End are
+// RTP ticks; EventStart and EventEnd are the same span on the event timeline.
 type DialogueCue struct {
-	Anchor string `json:"anchor"`
-	Text   string `json:"text"`
-	Start  int64  `json:"start_tick"`
-	End    int64  `json:"end_tick"`
+	Anchor     string `json:"anchor"`
+	Text       string `json:"text"`
+	Track      uint32 `json:"track"`
+	Start      int64  `json:"start_tick"`
+	End        int64  `json:"end_tick"`
+	EventStart int64  `json:"event_start"`
+	EventEnd   int64  `json:"event_end"`
 }
 
 // Names of the generated files.
@@ -82,7 +96,9 @@ func Generate(dir string, spec Spec) (Manifest, error) {
 		Seed: spec.Seed, Codec: string(spec.Codec), Frames: spec.Frames,
 		KeyInterval: spec.KeyInterval, FPS: spec.FPS, Width: spec.Width, Height: spec.Height,
 		Seconds: spec.Seconds, SampleRate: spec.SampleRate, Channels: spec.Channels,
-		BitsPerSample: spec.BitsPerSample,
+		BitsPerSample:  spec.BitsPerSample,
+		VideoTimescale: VideoTicksPerSecond, AudioTimescale: AudioTicksPerSecond,
+		RTPPayloadSize: rtpPayloadSize,
 	}
 	video := spec.Build()
 	m.VideoBytes = int64(len(video))
@@ -153,30 +169,52 @@ func buildIndex(video []byte, spec Spec) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// timelineCues lays dialogue and effects on the timeline. Dialogue moves on
-// RTP timestamps at the audio clock; effects sit on the PCM track.
+// EventTrackTimescale is the 1000 Hz clock on which dialogue line starts and
+// effect placements are declared. Every media clock in the manifest is mapped
+// to it with exact integer arithmetic.
+const EventTrackTimescale = 1000
+
+// timelineCues lays dialogue and effects on the event timeline. The dialogue
+// media clock is an RTP clock, the effects clock is the PCM rate; both are
+// converted to event ticks so the report can compare them on one timeline.
 func timelineCues(spec Spec) ([]DialogueCue, []SoundCue) {
 	lines := []string{
 		"Welcome to the scene.",
 		"The signal holds.",
 		"Cut and print.",
 	}
+	dur := spec.EventDurationTicks
+	if dur <= 0 {
+		dur = 250
+	}
+	n := int64(len(lines) + 1)
 	var dialogue []DialogueCue
-	per := int64(AudioTicksPerSecond) * int64(spec.Seconds) / int64(len(lines)+1)
+	per := int64(EventTrackTimescale) * int64(spec.Seconds) / n
 	for i, text := range lines {
-		start := per * int64(i+1)
+		startEv := per * int64(i+1)
+		start := startEv * int64(AudioTicksPerSecond) / int64(EventTrackTimescale)
 		dialogue = append(dialogue, DialogueCue{
-			Anchor: fmt.Sprintf("line-%d", i+1),
-			Text:   text,
-			Start:  start,
-			End:    start + int64(AudioTicksPerSecond)/2,
+			Anchor:     fmt.Sprintf("line-%d", i+1),
+			Text:       text,
+			Start:      start,
+			End:        start + dur*int64(AudioTicksPerSecond)/int64(EventTrackTimescale),
+			EventStart: startEv,
+			EventEnd:   startEv + dur,
+			Track:      TrackDialogue,
 		})
 	}
-	// Effects land at three fixed points on the SFX track.
 	var sounds []SoundCue
 	for i := 0; i < 3; i++ {
-		start := int64(PCMTimescale) * int64(i) / 2
-		sounds = append(sounds, SoundCue{Name: fmt.Sprintf("sfx-%d", i+1), Start: start, End: start + int64(PCMTimescale)/8})
+		startEv := int64(EventTrackTimescale) * int64(i*2) / 3
+		endEv := startEv + dur
+		sounds = append(sounds, SoundCue{
+			Name:       fmt.Sprintf("sfx-%d", i+1),
+			Start:      startEv * int64(PCMTimescale) / int64(EventTrackTimescale),
+			End:        endEv * int64(PCMTimescale) / int64(EventTrackTimescale),
+			EventStart: startEv,
+			EventEnd:   endEv,
+			Track:      TrackSFX,
+		})
 	}
 	return dialogue, sounds
 }
@@ -192,12 +230,15 @@ func buildSRT(dialogue []DialogueCue) []byte {
 	return []byte(b.String())
 }
 
+// rtpPayloadSize is the payload carried by each generated dialogue packet.
+const rtpPayloadSize = 400
+
 // buildRTP packetizes a seeded dialogue payload covering the whole timeline.
 // One packet carries 400 bytes and advances the media clock by one video frame
 // at the audio timescale, so every dialogue start tick lands on a packet
 // boundary.
 func buildRTP(dialogue []DialogueCue, spec Spec) ([]byte, error) {
-	const perPacket = 400
+	perPacket := rtpPayloadSize
 	nFrames := spec.Seconds * spec.FPS
 	payload := DeterministicBytes(spec.Seed<<1|1, nFrames*perPacket)
 	packets, err := bitstream.PacketizeRTP(payload, 0x0b0b0b0b, 111, AudioTicksPerSecond, spec.FPS, perPacket)

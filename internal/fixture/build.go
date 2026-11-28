@@ -25,23 +25,27 @@ type Spec struct {
 	BitsPerSample int
 	// Seconds of timeline covered by the asset set.
 	Seconds int
-	Codec   bitstream.Codec
+	// EventDurationTicks is the declared dialogue/effect event length on the
+	// 1000 Hz event timeline.
+	EventDurationTicks int64
+	Codec              bitstream.Codec
 }
 
 // DefaultSpec returns the spec used by the demo command.
 func DefaultSpec(seed int64) Spec {
 	return Spec{
-		Seed:          seed,
-		Frames:        48,
-		KeyInterval:   12,
-		FPS:           24,
-		Width:         64,
-		Height:        36,
-		SampleRate:    48000,
-		Channels:      1,
-		BitsPerSample: 16,
-		Seconds:       2,
-		Codec:         bitstream.CodecH264,
+		Seed:               seed,
+		Frames:             48,
+		KeyInterval:        12,
+		FPS:                24,
+		Width:              64,
+		Height:             36,
+		SampleRate:         48000,
+		Channels:           1,
+		BitsPerSample:      16,
+		Seconds:            2,
+		EventDurationTicks: 250,
+		Codec:              bitstream.CodecH264,
 	}
 }
 
@@ -64,6 +68,15 @@ func (s Spec) Validate() error {
 	}
 	return nil
 }
+
+// Track IDs shared by the manifest, the track graph and the report.
+const (
+	TrackVideo    uint32 = 1 // raw bitstream
+	TrackAudio    uint32 = 2 // RTP dialogue
+	TrackSubtitle uint32 = 3 // SRT cues
+	TrackDialogue uint32 = 4 // event timeline for spoken lines
+	TrackSFX      uint32 = 5 // PCM effects
+)
 
 // VideoTicksPerSecond is the video track timescale.
 const VideoTicksPerSecond = 90000

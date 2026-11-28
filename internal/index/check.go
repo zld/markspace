@@ -126,47 +126,63 @@ func Check(idx Index, scan bitstream.ScanResult, baseOffset, intervalTolerance i
 		}
 	}
 
+	// Row-level classification first: duplicate rows are excluded from the
+	// offset, ordering and spacing checks so one repeated line yields one
+	// defect instead of a cascade.
 	seenSample := map[int]bool{}
 	seenOffset := map[int64]bool{}
-	matchedOffsets := map[int64]bool{}
-	prev := Entry{}
-	for i, e := range idx.Entries {
+	var checked []Entry
+	for _, e := range idx.Entries {
+		dup := false
 		if seenSample[e.Sample] {
 			rep.Add(fault.Fault{Kind: fault.KindIndexDuplicate,
 				Bytes:  &fault.ByteRange{Start: e.Offset, End: e.Offset + 1},
 				Detail: fmt.Sprintf("sample %d appears more than once in the index", e.Sample)})
+			dup = true
 		}
 		seenSample[e.Sample] = true
 		if seenOffset[e.Offset] {
-			rep.Add(fault.Fault{Kind: fault.KindIndexDuplicate,
-				Bytes:  &fault.ByteRange{Start: e.Offset, End: e.Offset + 1},
-				Detail: fmt.Sprintf("byte offset %d listed twice", e.Offset)})
+			if !dup {
+				rep.Add(fault.Fault{Kind: fault.KindIndexDuplicate,
+					Bytes:  &fault.ByteRange{Start: e.Offset, End: e.Offset + 1},
+					Detail: fmt.Sprintf("byte offset %d listed twice", e.Offset)})
+			}
+			dup = true
 		}
 		seenOffset[e.Offset] = true
+		if !dup {
+			checked = append(checked, e)
+		}
+	}
 
+	matchedOffsets := map[int64]bool{}
+	prev := Entry{}
+	for i, e := range checked {
 		if e.Sample > scan.Frames || scan.Frames == 0 {
 			rep.Add(fault.Fault{Kind: fault.KindIndexOutOfRange,
 				Bytes:  &fault.ByteRange{Start: e.Offset, End: e.Offset + 1},
 				Detail: fmt.Sprintf("sample %d exceeds %d scanned frames", e.Sample, scan.Frames)})
 		}
-		if e.Offset < baseOffset || e.Offset >= baseOffset+scan.Scanned {
+		offsetInRange := e.Offset >= baseOffset && e.Offset < baseOffset+scan.Scanned
+		if !offsetInRange {
 			rep.Add(fault.Fault{Kind: fault.KindIndexOutOfRange,
 				Bytes:  &fault.ByteRange{Start: e.Offset, End: e.Offset + 1},
 				Detail: fmt.Sprintf("offset outside scanned stream [%d,%d)", baseOffset, baseOffset+scan.Scanned)})
+			continue
 		}
-		if !isKeyframeAt(scan, baseOffset, e.Offset) && !isUnitStart(scan, baseOffset, e.Offset) {
+		switch {
+		case !isUnitStart(scan, baseOffset, e.Offset):
 			rep.Add(fault.Fault{Kind: fault.KindIndexMislabeled,
 				Bytes:  &fault.ByteRange{Start: e.Offset, End: e.Offset + 1},
-				Detail: "index points inside a unit or at a non-keyframe boundary"})
-		} else if !isKeyframeAt(scan, baseOffset, e.Offset) {
+				Detail: "index points inside a unit"})
+		case !isKeyframeAt(scan, baseOffset, e.Offset):
 			rep.Add(fault.Fault{Kind: fault.KindIndexMislabeled,
 				Bytes:  &fault.ByteRange{Start: e.Offset, End: e.Offset + 1},
 				Detail: "index marks a non-keyframe unit as a keyframe"})
-		} else {
+		default:
 			matchedOffsets[e.Offset] = true
 		}
-
-		if i > 0 && e.Sample <= prev.Sample {
+		if i > 0 && e.Sample < prev.Sample {
 			rep.Add(fault.Fault{Kind: fault.KindIndexDuplicate,
 				Bytes:  &fault.ByteRange{Start: e.Offset, End: e.Offset + 1},
 				Detail: fmt.Sprintf("sample order regresses from %d to %d", prev.Sample, e.Sample)})
@@ -196,7 +212,7 @@ func Check(idx Index, scan bitstream.ScanResult, baseOffset, intervalTolerance i
 	var spacings []int64
 	var spacingAt []Entry
 	prevPTS := int64(-1)
-	for _, e := range idx.Entries {
+	for _, e := range checked {
 		if prevPTS >= 0 && isKeyframeAt(scan, baseOffset, e.Offset) {
 			spacings = append(spacings, e.PTS-prevPTS)
 			spacingAt = append(spacingAt, e)

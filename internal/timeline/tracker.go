@@ -91,3 +91,45 @@ func (t *TimestampTracker) Value() int64 { return t.raw }
 
 // Wraps returns how many wraps have been observed.
 func (t *TimestampTracker) Wraps() int { return t.wraps }
+
+// JitterResult summarises RTP arrival ordering against the media clock.
+type JitterResult struct {
+	// MaxGap is the largest observed media-clock step between packets.
+	MaxGap int64
+	// Duplicates and Regressions count out-of-order arrivals.
+	Duplicates  int
+	Regressions int
+	// ExpectedStep is the nominal step implied by the packet count.
+	ExpectedStep int64
+}
+
+// CheckRTP consumes serialized packets' timestamps through a tracker and
+// reports ordering defects. It is used to prove the dialogue stream shares the
+// timeline rather than having been exported on its own clock.
+func CheckRTP(timestamps []uint32, step uint32, track uint32) (JitterResult, fault.Report) {
+	rep := fault.Report{Stage: "timeline"}
+	tr := NewTimestampTracker(track, MustRational(90000, 1))
+	var res JitterResult
+	res.ExpectedStep = int64(step)
+	var prev int64 = -1
+	for i, ts := range timestamps {
+		obs, f := tr.Observe(ts)
+		if f != nil {
+			switch f.Kind {
+			case fault.KindDuplicateTS:
+				res.Duplicates++
+			case fault.KindRegression:
+				res.Regressions++
+			}
+			rep.Add(*f)
+		}
+		if prev >= 0 && obs.Value >= 0 {
+			if gap := obs.Value - prev; gap > res.MaxGap {
+				res.MaxGap = gap
+			}
+		}
+		prev = obs.Value
+		_ = i
+	}
+	return res, rep
+}

@@ -70,6 +70,10 @@ func ParseSRT(r io.Reader, track uint32) (Document, error) {
 				pending = &Cue{Index: len(doc.Cues) + 1, Start: start, End: end}
 				continue
 			}
+			if strings.HasPrefix(strings.TrimSpace(line), "#") {
+				// Comments may appear between cues.
+				continue
+			}
 			if _, err := strconv.Atoi(strings.TrimSpace(line)); err == nil {
 				continue // cue number, validated when timing arrives
 			}
@@ -89,6 +93,11 @@ func ParseSRT(r io.Reader, track uint32) (Document, error) {
 		}
 		if strings.HasPrefix(line, "#anchor:") {
 			pending.Anchor = strings.TrimSpace(strings.TrimPrefix(line, "#anchor:"))
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			// Non-anchor comment lines annotate the fixture and are not
+			// rendered as dialogue text.
 			continue
 		}
 		text = append(text, line)

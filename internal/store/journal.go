@@ -376,10 +376,24 @@ func (s *Store) currentTaskEntries() []Entry {
 // Manifest renders the artifact manifest for the current task, deduplicated by
 // stage key. Two runs over identical content produce identical bytes.
 func (s *Store) Manifest() []byte {
+	return s.ManifestExcluding("")
+}
+
+// ManifestExcluding renders the manifest without the named stage. Callers
+// publishing a manifest artifact must exclude their own stage; otherwise the
+// manifest's hash depends on an entry that describes itself and can never
+// match on a rerun.
+func (s *Store) ManifestExcluding(stage string) []byte {
 	var b strings.Builder
 	es := s.currentTaskEntries()
-	fmt.Fprintf(&b, "task %s artifacts %d\n", s.task, len(es))
+	kept := es[:0]
 	for _, e := range es {
+		if e.Stage != stage {
+			kept = append(kept, e)
+		}
+	}
+	fmt.Fprintf(&b, "task %s artifacts %d\n", s.task, len(kept))
+	for _, e := range kept {
 		fmt.Fprintf(&b, "%s %s %d %s\n", e.Stage, e.SHA256, e.Size, e.Artifact)
 	}
 	return []byte(b.String())

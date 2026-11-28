@@ -43,10 +43,29 @@ func Probe(r io.ReadSeeker) (Struct, fault.Report) {
 	rep := fault.Report{Stage: "mp4"}
 	var st Struct
 	count := 0
+	fileSize, err := r.Seek(0, io.SeekEnd)
+	if err != nil {
+		rep.Add(fault.Fault{Kind: fault.KindIncompleteHeader, Detail: "container size: " + err.Error()})
+		return st, rep
+	}
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
+		rep.Add(fault.Fault{Kind: fault.KindIncompleteHeader, Detail: "container seek: " + err.Error()})
+		return st, rep
+	}
 	handler := func(h *mp4.ReadHandle) (interface{}, error) {
 		count++
 		if count > MaxBoxes {
 			return nil, fmt.Errorf("box count exceeds %d", MaxBoxes)
+		}
+		// go-mp4 walks a header even when the declared box runs past EOF, so
+		// verify each extent against the real file length here.
+		if !h.BoxInfo.ExtendToEOF && h.BoxInfo.Offset+h.BoxInfo.Size > uint64(fileSize) {
+			rep.Add(fault.Fault{Kind: fault.KindTruncatedSegment,
+				Bytes: &fault.ByteRange{Start: int64(h.BoxInfo.Offset), End: fileSize},
+				Detail: fmt.Sprintf("box %q declares %d bytes at offset %d, file ends at %d",
+					h.BoxInfo.Type.String(), h.BoxInfo.Size, h.BoxInfo.Offset, fileSize)})
+			// Skip this box: its payload is not present.
+			return nil, nil
 		}
 		switch h.BoxInfo.Type {
 		case mp4.BoxTypeFtyp():

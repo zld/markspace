@@ -6,6 +6,7 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 
@@ -37,6 +38,10 @@ type Result struct {
 	Faults  fault.Report `json:"faults"`
 	Skipped bool         `json:"skipped"`
 	Err     string       `json:"error,omitempty"`
+	// ErrReal is the underlying error, for callers that classify failures.
+	ErrReal error `json:"-"`
+	// Stopped is true when execution halted at this stage.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // Report is the pipeline outcome.
@@ -62,6 +67,9 @@ func (r Report) Errors() int {
 type Options struct {
 	// FailFast stops at the first stage error.
 	FailFast bool
+	// ContinueOnError keeps going after a stage fails, so asset defects in
+	// later stages are still reported. Persistence errors always stop the run.
+	ContinueOnError bool
 	// MaxStages bounds how many stages may be registered.
 	MaxStages int
 }
@@ -150,8 +158,11 @@ func Run(ctx context.Context, g *timeline.Graph, st *store.Store, stages []Stage
 			return rep
 		}
 		res, err := runStage(ctx, st, stage)
+		if err != nil {
+			res.Stopped = true
+		}
 		rep.Stages = append(rep.Stages, res)
-		if err != nil && opts.FailFast {
+		if err != nil && (opts.FailFast || isFatal(err)) {
 			rep.Complete = false
 			rep.Store = st.Stats()
 			return rep
@@ -162,12 +173,20 @@ func Run(ctx context.Context, g *timeline.Graph, st *store.Store, stages []Stage
 	return rep
 }
 
+// isFatal reports whether a stage error is a persistence failure that makes
+// further publishing untrustworthy.
+func isFatal(err error) bool {
+	return errors.Is(err, store.ErrCrash) || errors.Is(err, store.ErrArtifactMismatch) ||
+		errors.Is(err, store.ErrPublishConflict) || errors.Is(err, store.ErrCorruptJournal)
+}
+
 // runStage is the idempotent publish for one stage.
 func runStage(ctx context.Context, st *store.Store, stage Stage) (Result, error) {
 	res := Result{Key: stage.Key, Track: stage.Track}
 	content, err := stage.Produce(ctx)
 	if err != nil {
 		res.Err = err.Error()
+		res.ErrReal = err
 		res.Faults.Add(fault.Fault{Kind: fault.KindStageStopped, Detail: err.Error()})
 		return res, err
 	}
@@ -182,6 +201,7 @@ func runStage(ctx context.Context, st *store.Store, stage Stage) (Result, error)
 	res.Action = action
 	if err != nil {
 		res.Err = err.Error()
+		res.ErrReal = err
 		res.Faults.Add(fault.Fault{Kind: fault.KindStageStopped, Detail: err.Error()})
 		return res, err
 	}
