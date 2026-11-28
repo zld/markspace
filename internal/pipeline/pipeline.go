@@ -6,6 +6,7 @@ package pipeline
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -66,8 +67,12 @@ type Options struct {
 	Required map[string][]Role
 	// TargetBps optionally declares the nominal encode bitrate per input path.
 	TargetBps map[string]float64
-	MaxBytes  int64
-	Now       func() int64
+	// MaxInputBytes bounds how much of a single non-streamed input (subtitle
+	// or RTP capture) may be read into memory. 0 means 64 MiB.
+	MaxInputBytes int64
+	// MaxCacheBytes bounds the on-disk cache size. 0 means 256 MiB.
+	MaxCacheBytes int64
+	Now           func() int64
 	// FailStage, when set, injects a failure at the end of that stage.
 	FailStage string
 	// InterruptAtStage simulates a hard interruption just after that stage's
@@ -153,7 +158,7 @@ func New(opts Options) (*Engine, error) {
 	if err := os.MkdirAll(opts.WorkDir, 0o755); err != nil {
 		return nil, clock.Wrap(clock.CodeInput, err)
 	}
-	store, err := cache.Open(cache.Options{Root: opts.CacheDir, MaxBytes: opts.MaxBytes, Now: opts.Now})
+	store, err := cache.Open(cache.Options{Root: opts.CacheDir, MaxBytes: opts.MaxCacheBytes, Now: opts.Now})
 	if err != nil {
 		return nil, err
 	}
@@ -244,6 +249,33 @@ func (e *Engine) save() error {
 }
 
 // fingerprintFile computes the raw digest and stat size for an input.
+// readInput reads a whole input with an explicit memory cap so a hostile or
+// oversized file is reported instead of exhausting memory.
+func (e *Engine) readInput(path string) ([]byte, error) {
+	limit := e.opts.MaxInputBytes
+	if limit <= 0 {
+		limit = 64 << 20
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, clock.Wrap(clock.CodeInput, err)
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, clock.Wrap(clock.CodeInput, err)
+	}
+	if st.Size() > limit {
+		return nil, clock.New(clock.CodeInput, clock.ErrInput,
+			fmt.Sprintf("%s is %d bytes, exceeding the %d-byte input limit", path, st.Size(), limit))
+	}
+	data := make([]byte, st.Size())
+	if _, err := io.ReadFull(f, data); err != nil {
+		return nil, clock.Wrap(clock.CodeInput, err)
+	}
+	return data, nil
+}
+
 func (e *Engine) fingerprintFile(path string) (string, int64, error) {
 	digest, size, err := asset.DigestFile(path)
 	if err != nil {

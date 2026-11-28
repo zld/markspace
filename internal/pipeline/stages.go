@@ -343,7 +343,7 @@ func (e *Engine) loadIndexArtifact() (map[string]rawInput, bool) {
 // indexVideo parses a video and stores its index in the content-addressed
 // cache, validating reuse against the exact source digest.
 func (e *Engine) indexVideo(path, raw string, size int64) *mp4.Index {
-	idx, err := mp4.IndexFile(path, mp4.Options{MaxBytes: e.opts.MaxBytes})
+	idx, err := mp4.IndexFile(path, mp4.Options{MaxBytes: e.opts.MaxInputBytes})
 	if err != nil {
 		e.addClockError("mp4", err, false, checkpoint.StageIndex)
 		return nil
@@ -601,9 +601,9 @@ func (e *Engine) replayErrors(errs []report.ErrorRecord, damaged bool) {
 }
 
 func (e *Engine) parseSubtitle(in Input) {
-	data, err := os.ReadFile(in.Path)
+	data, err := e.readInput(in.Path)
 	if err != nil {
-		e.addClockError("subtitle", clock.Wrap(clock.CodeInput, err), false, checkpoint.StageSubtitle)
+		e.addClockError("subtitle", err, false, checkpoint.StageSubtitle)
 		return
 	}
 	raw := asset.DigestBytes(data)
@@ -652,9 +652,9 @@ func (e *Engine) programDuration(program string) int64 {
 }
 
 func (e *Engine) parseRTP(in Input) {
-	data, err := os.ReadFile(in.Path)
+	data, err := e.readInput(in.Path)
 	if err != nil {
-		e.addClockError("rtp", clock.Wrap(clock.CodeInput, err), false, checkpoint.StageSubtitle)
+		e.addClockError("rtp", err, false, checkpoint.StageSubtitle)
 		return
 	}
 	blobs, err := decodeRTPFile(data)

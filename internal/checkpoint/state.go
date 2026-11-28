@@ -444,6 +444,8 @@ func (s *Store) RollbackToPrev(st *State, reason string) (Rollback, error) {
 		rb.Success = false
 		rb.Failure = "no previous snapshot"
 		st.Rollbacks = append(st.Rollbacks, rb)
+		// Persist the failure so the audit trail outlives this process.
+		_ = s.Save(st)
 		return rb, clock.New(clock.CodeRollback, clock.ErrRollback, rb.Failure)
 	}
 	prev := st.Prev
@@ -455,6 +457,7 @@ func (s *Store) RollbackToPrev(st *State, reason string) (Rollback, error) {
 			rb.Success = false
 			rb.Failure = "failed to remove staging artifact " + p + ": " + err.Error()
 			st.Rollbacks = append(st.Rollbacks, rb)
+			_ = s.Save(st)
 			return rb, clock.New(clock.CodeRollback, clock.ErrRollback, rb.Failure)
 		}
 	}
