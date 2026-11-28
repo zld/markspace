@@ -42,13 +42,19 @@ type Observation struct {
 }
 
 // Observe feeds one raw timestamp value.
+//
+// A forward step is any uint32 change whose signed 32-bit delta is positive.
+// Within such a step, a raw value below the previous one can only be a wrap of
+// the 32-bit counter, so each genuine wrap is counted exactly once regardless
+// of how many wraps precede it. Steps must stay below 2^31 ticks, which holds
+// for RTP media clocks between packets.
 func (t *TimestampTracker) Observe(raw uint32) (Observation, *fault.Fault) {
 	obs := Observation{Value: int64(raw)}
 	if !t.hasPrev {
 		t.hasPrev, t.prev, t.raw, t.firstRaw = true, raw, int64(raw), int64(raw)
 		return obs, nil
 	}
-	delta := int64(int32(raw - t.prev)) // signed 32-bit delta handles wraps
+	delta := int64(int32(raw - t.prev))
 	switch {
 	case delta == 0:
 		obs.Duplicate = true
@@ -57,31 +63,30 @@ func (t *TimestampTracker) Observe(raw uint32) (Observation, *fault.Fault) {
 			Ticks:  &fault.TickRange{Start: t.raw, End: t.raw, Base: t.scale.String()},
 			Detail: fmt.Sprintf("timestamp %d repeated", raw)}
 	case delta < 0:
-		// A backwards step smaller than half the range cannot be a wrap.
 		obs.Regressed = true
 		obs.Value = int64(raw)
 		return obs, &fault.Fault{Kind: fault.KindRegression, TrackID: t.track, HasTrack: true,
 			Ticks:  &fault.TickRange{Start: int64(raw), End: t.raw, Base: t.scale.String()},
 			Detail: fmt.Sprintf("timestamp regresses by %d", -delta)}
 	}
-	// Forward step. Detect a wrap when the unsigned sum passes 2^bits.
 	next := t.raw + delta
-	if uint64(t.raw)+uint64(delta) > 1<<t.bits {
-		t.wraps++
-		obs.Wrapped = true
-	}
-	if next < t.raw { // int64 overflow of the unwrapped series
+	if next < t.raw {
+		obs.Value = t.raw
 		return obs, &fault.Fault{Kind: fault.KindOverflow, TrackID: t.track, HasTrack: true,
 			Detail: fmt.Sprintf("unwrapped timestamp overflows int64 at %d", t.raw)}
+	}
+	wrapped := raw < t.prev
+	if wrapped {
+		t.wraps++
+		obs.Wrapped = true
 	}
 	t.prev = raw
 	t.raw = next
 	obs.Value = next
-	if t.wraps > 0 {
-		f := &fault.Fault{Kind: fault.KindWrap, Severity: fault.SevWarning, TrackID: t.track, HasTrack: true,
+	if wrapped {
+		return obs, &fault.Fault{Kind: fault.KindWrap, Severity: fault.SevWarning, TrackID: t.track, HasTrack: true,
 			Ticks:  &fault.TickRange{Start: next, End: next, Base: t.scale.String()},
 			Detail: fmt.Sprintf("timestamp wrapped at %d (wrap #%d)", raw, t.wraps)}
-		return obs, f
 	}
 	return obs, nil
 }

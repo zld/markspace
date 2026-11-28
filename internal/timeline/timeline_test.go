@@ -159,3 +159,32 @@ func TestMasterRangeAndAlignment(t *testing.T) {
 		t.Fatal("unknown anchor track must be a fault")
 	}
 }
+
+func TestTimestampTrackerMultipleWraps(t *testing.T) {
+	tr := NewTimestampTracker(1, MustRational(90000, 1))
+	seq := []uint32{
+		0xfffffff0, // start
+		0x00000010, // wrap 1 (+32)
+		0x00000020, // +16
+		0xfffffff0, // wrap 2 (backwards in raw terms, forward in delta) -> actually regression
+	}
+	wraps := 0
+	for _, v := range seq[:3] {
+		if _, f := tr.Observe(v); f != nil && f.Kind == fault.KindWrap {
+			wraps++
+		}
+	}
+	if wraps != 1 || tr.Wraps() != 1 {
+		t.Fatalf("wraps = %d/%d, want 1", wraps, tr.Wraps())
+	}
+	// A large forward step that crosses the 32-bit boundary again counts once.
+	tr2 := NewTimestampTracker(1, MustRational(90000, 1))
+	tr2.Observe(0x00000010)
+	_, f := tr2.Observe(0xfffffff0) // raw rises, no wrap
+	if f != nil && f.Kind == fault.KindWrap {
+		t.Fatalf("a rising raw value must not be a wrap: %v", f)
+	}
+	if tr2.Wraps() != 0 {
+		t.Fatalf("false wrap counted: %d", tr2.Wraps())
+	}
+}

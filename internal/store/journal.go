@@ -220,6 +220,9 @@ func (s *Store) Publish(stage string, content []byte) (Entry, Action, error) {
 
 	if e, ok := s.lookup(stage); ok {
 		if e.SHA256 != sha {
+			// A different artifact for an already-committed stage is an
+			// attempted duplicate publish: never overwrite, count it, stop.
+			s.stats.Duplicates++
 			return Entry{}, "", fmt.Errorf("%w: stage %q already recorded with hash %s, new content hashes %s",
 				ErrPublishConflict, stage, short(e.SHA256), short(sha))
 		}
@@ -228,7 +231,7 @@ func (s *Store) Publish(stage string, content []byte) (Entry, Action, error) {
 			return e, ActionReused, nil
 		}
 		// The journal claims this artifact exists but the file does not match.
-		s.stats.Duplicates++
+		// This is not a duplicate publish; it is a state inconsistency.
 		return Entry{}, "", fmt.Errorf("%w: stage %q artifact does not match the journal",
 			ErrArtifactMismatch, stage)
 	}
