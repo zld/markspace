@@ -266,18 +266,10 @@ func (tl *Timeline) ToNanos(ts uint32) int64 {
 	return ns - tl.StartNs
 }
 
-// RelativeNanos maps a timestamp onto zero-based stream time.
-func (tl *Timeline) RelativeNanos(ts uint32) int64 { return tl.ToNanos(ts) }
-
-// SortedIssues returns issues ordered by arrival index.
-func (tl *Timeline) SortedIssues() []Issue {
-	out := append([]Issue(nil), tl.Issues...)
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Packet < out[j].Packet })
-	return out
-}
-
-// Summary returns stable one-line descriptions.
+// Summary returns stable one-line descriptions, ordered by arrival so two
+// runs over the same capture report identically.
 func (tl *Timeline) Summary() []string {
+	sort.SliceStable(tl.Issues, func(i, j int) bool { return tl.Issues[i].Packet < tl.Issues[j].Packet })
 	out := make([]string, 0, len(tl.Issues))
 	for _, is := range tl.Issues {
 		out = append(out, is.String())

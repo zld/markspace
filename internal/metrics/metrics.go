@@ -52,11 +52,6 @@ func BitrateFromTrack(bytes int64, durationNs int64) float64 {
 	return float64(bytes) * 8 * float64(clock.Second) / float64(durationNs)
 }
 
-// ActualFromContainer returns the measured bitrate of a media file.
-func ActualFromContainer(totalBytes int64, durationNs int64) float64 {
-	return BitrateFromTrack(totalBytes, durationNs)
-}
-
 // PSNR holds an objective quality measurement.
 type PSNR struct {
 	DB         float64

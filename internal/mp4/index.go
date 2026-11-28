@@ -595,12 +595,3 @@ func (idx *Index) PrimaryVideo() (Track, bool) {
 	}
 	return Track{}, false
 }
-
-// IssuesSummary returns stable one-line strings for reports.
-func (idx *Index) IssuesSummary() []string {
-	out := make([]string, 0, len(idx.Issues))
-	for _, is := range idx.Issues {
-		out = append(out, is.String())
-	}
-	return out
-}
