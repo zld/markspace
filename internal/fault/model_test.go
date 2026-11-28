@@ -24,10 +24,10 @@ func TestFaultStringAndSort(t *testing.T) {
 			t.Fatalf("stage stamped from report missing: %+v", f)
 		}
 	}
-	if sorted[0].TrackID != 0 || sorted[len(sorted)-1].TrackID != 2 {
+	if sorted[0].Stage != "bitstream" || sorted[len(sorted)-1].Stage != "index" {
 		t.Fatalf("unexpected sort order: %+v", sorted)
 	}
-	line := sorted[len(sorted)-1].String()
+	line := sorted[2].String()
 	for _, want := range []string{"bitstream", "error", "illegal-length", "track=2", "bytes=[40,41)"} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("String() = %q, missing %q", line, want)
