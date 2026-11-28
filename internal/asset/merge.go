@@ -112,6 +112,16 @@ type Conflict struct {
 	Rule     string     `json:"rule,omitempty"`
 }
 
+// TrackCoverage reports how much of the program span a track's declared
+// segments cover. Leading or trailing silence is not a defect, so shortfall
+// is measured here rather than counted as a missing entry.
+type TrackCoverage struct {
+	Kind        TrackKind `json:"kind"`
+	CoveredNs   int64     `json:"covered_ns"`
+	ProgramNs   int64     `json:"program_ns"`
+	CoveragePct float64   `json:"coverage_pct"`
+}
+
 // Missing is a program/track time span with no covering version.
 type Missing struct {
 	Program  ProgramKey `json:"program"`
@@ -131,11 +141,12 @@ type Selection struct {
 
 // MergeResult is the outcome of merging one program.
 type MergeResult struct {
-	Program    ProgramKey  `json:"program"`
-	Span       Interval    `json:"span"`
-	Selections []Selection `json:"selections"`
-	Conflicts  []Conflict  `json:"conflicts"`
-	Missing    []Missing   `json:"missing"`
+	Program    ProgramKey      `json:"program"`
+	Span       Interval        `json:"span"`
+	Selections []Selection     `json:"selections"`
+	Conflicts  []Conflict      `json:"conflicts"`
+	Missing    []Missing       `json:"missing"`
+	Coverage   []TrackCoverage `json:"coverage,omitempty"`
 	// Complete reports whether every kind is covered by exactly one
 	// unambiguous selection.
 	Complete bool `json:"complete"`
@@ -165,7 +176,11 @@ func Merge(in MergeInput) MergeResult {
 			segs[i] = in.Rules.Apply(segs[i])
 		}
 		sortSegments(segs)
-		res.Missing = append(res.Missing, findGaps(in.Program, in.Span, kind, segs)...)
+		expected := expectedSpan(in.Span, kind, segs)
+		res.Missing = append(res.Missing, findGaps(in.Program, expected, kind, segs)...)
+		if cov, ok := coverage(in.Span, kind, segs); ok {
+			res.Coverage = append(res.Coverage, cov)
+		}
 		selections, conflicts := mergeKind(in.Span, kind, segs)
 		res.Selections = append(res.Selections, selections...)
 		res.Conflicts = append(res.Conflicts, conflicts...)
@@ -241,15 +256,67 @@ func sortSegments(segs []TrackSegment) {
 	})
 }
 
-// findGaps computes uncovered sub-spans of span for one kind.
-func findGaps(program ProgramKey, span Interval, kind TrackKind, segs []TrackSegment) []Missing {
+// expectedSpan is the interval a track is required to cover. It defaults to
+// the union of that track's own segments clipped to the program span, so
+// leading or trailing silence in a subtitle track is not mislabelled as
+// missing. Video is expected to cover the program span when it has segments.
+func expectedSpan(programSpan Interval, kind TrackKind, segs []TrackSegment) Interval {
 	if len(segs) == 0 {
-		return []Missing{{Program: program, Kind: kind, Interval: span,
+		return programSpan
+	}
+	start, end := segs[0].Interval.Start, segs[0].Interval.End
+	for _, s := range segs[1:] {
+		if s.Interval.Start < start {
+			start = s.Interval.Start
+		}
+		if s.Interval.End > end {
+			end = s.Interval.End
+		}
+	}
+	if kind == TrackVideo {
+		start, end = programSpan.Start, programSpan.End
+	}
+	start = max64(start, programSpan.Start)
+	end = min64(end, programSpan.End)
+	if end < start {
+		return programSpan
+	}
+	return Interval{Start: start, End: end}
+}
+
+// coverage computes the union coverage of a track within the program span.
+func coverage(programSpan Interval, kind TrackKind, segs []TrackSegment) (TrackCoverage, bool) {
+	if programSpan.Len() <= 0 {
+		return TrackCoverage{}, false
+	}
+	clipped := clipToSpan(programSpan, segs)
+	if len(clipped) == 0 {
+		return TrackCoverage{Kind: kind, ProgramNs: programSpan.Len(), CoveragePct: 0}, true
+	}
+	var covered int64
+	cursor := programSpan.Start
+	for _, s := range clipped {
+		if s.Interval.Start > cursor {
+			cursor = s.Interval.Start
+		}
+		if s.Interval.End > cursor {
+			covered += s.Interval.End - cursor
+			cursor = s.Interval.End
+		}
+	}
+	pct := float64(covered) / float64(programSpan.Len()) * 100
+	return TrackCoverage{Kind: kind, CoveredNs: covered, ProgramNs: programSpan.Len(), CoveragePct: pct}, true
+}
+
+// findGaps computes uncovered sub-spans of expected for one kind.
+func findGaps(program ProgramKey, expected Interval, kind TrackKind, segs []TrackSegment) []Missing {
+	if len(segs) == 0 {
+		return []Missing{{Program: program, Kind: kind, Interval: expected,
 			Detail: "no segment recorded for this track"}}
 	}
-	clipped := clipToSpan(span, segs)
+	clipped := clipToSpan(expected, segs)
 	var missing []Missing
-	cursor := span.Start
+	cursor := expected.Start
 	for _, s := range clipped {
 		if s.Interval.Start > cursor {
 			missing = append(missing, Missing{
@@ -263,11 +330,11 @@ func findGaps(program ProgramKey, span Interval, kind TrackKind, segs []TrackSeg
 			cursor = s.Interval.End
 		}
 	}
-	if cursor < span.End {
+	if cursor < expected.End {
 		missing = append(missing, Missing{
 			Program:  program,
 			Kind:     kind,
-			Interval: Interval{Start: cursor, End: span.End},
+			Interval: Interval{Start: cursor, End: expected.End},
 			Detail:   "trailing gap",
 		})
 	}

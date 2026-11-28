@@ -115,6 +115,15 @@ func WriteInt(h hash.Hash, v int64) {
 	WriteString(h, fmt.Sprintf("%d", v))
 }
 
+// WriteBool feeds a canonical boolean into h.
+func WriteBool(h hash.Hash, v bool) {
+	if v {
+		WriteString(h, "1")
+		return
+	}
+	WriteString(h, "0")
+}
+
 // WriteBytes feeds a length-prefixed byte slice into h.
 func WriteBytes(h hash.Hash, b []byte) {
 	var buf [8]byte

@@ -67,6 +67,7 @@ type State struct {
 	Stages      map[string]StageState `json:"stages"`
 	Staging     []string              `json:"staging,omitempty"` // partial artifacts to delete on rollback
 	Manifest    string                `json:"manifest_digest"`
+	HalfBuilt   int                   `json:"half_built_count"`
 	Rollbacks   []Rollback            `json:"rollbacks,omitempty"`
 	// Prev captures the state before the most recent completed run so a
 	// rollback can restore it and report before/after digests.
@@ -179,7 +180,7 @@ func (s *Store) Load(runID string) (*State, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, clock.New(clock.CodeCheckpoint, clock.ErrCheckpoint, "checkpoint not found: "+runID)
+			return nil, clock.New(clock.CodeCheckpointMiss, clock.ErrCheckpointMissing, "checkpoint not found: "+runID)
 		}
 		return nil, clock.Wrap(clock.CodeCheckpoint, err)
 	}
@@ -378,6 +379,9 @@ type Recovery struct {
 	PartialStages  []string `json:"partial_stages"`
 	BeforeManifest string   `json:"before_manifest"`
 	BeforeRunID    string   `json:"before_run_id"`
+	// Resumed and StagingPurged are run-scoped facts filled in by the caller.
+	Resumed       bool `json:"resumed"`
+	StagingPurged int  `json:"staging_purged"`
 }
 
 // PlanRecovery inspects st and the filesystem and reports the resume point.

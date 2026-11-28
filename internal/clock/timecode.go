@@ -7,6 +7,7 @@ package clock
 import (
 	"fmt"
 	"math"
+	"math/bits"
 	"strconv"
 	"strings"
 )
@@ -46,6 +47,26 @@ func (r Rate) Valid() bool {
 	return r.Num > 0 && r.Den > 0
 }
 
+// NewRate constructs a rate reduced to lowest terms. Reduction keeps
+// products in Int64 range for otherwise-equivalent large representations.
+func NewRate(num, den int64) (Rate, error) {
+	if num <= 0 || den <= 0 {
+		return Rate{}, New(CodeBadRate, ErrBadRate, fmt.Sprintf("%d/%d", num, den))
+	}
+	g := gcd64(num, den)
+	return Rate{Num: num / g, Den: den / g}, nil
+}
+
+func gcd64(a, b int64) int64 {
+	for b != 0 {
+		a, b = b, a%b
+	}
+	if a < 0 {
+		return -a
+	}
+	return a
+}
+
 // nominalFPS is the integer frame count used by timecode labels.
 func (r Rate) nominalFPS() int64 {
 	return divRound(r.Num, r.Den)
@@ -68,15 +89,19 @@ func (r Rate) FrameToNanos(frame int64) (int64, error) {
 	if frame < 0 {
 		return 0, New(CodeNegative, ErrNegative, fmt.Sprintf("frame %d", frame))
 	}
-	// frame*Den*Second must not overflow.
-	if r.Den > math.MaxInt64/Second {
-		return 0, New(CodeOverflow, ErrOverflow, "rate denominator too large")
-	}
-	unit := r.Den * Second
-	if frame != 0 && frame > math.MaxInt64/unit {
+	hi, lo := bits.Mul64(uint64(frame), uint64(r.Den)*uint64(Second))
+	if hi >= uint64(r.Num) {
 		return 0, New(CodeOverflow, ErrOverflow, "frame index too large")
 	}
-	return divRound(frame*unit, r.Num), nil
+	q, rem := bits.Div64(hi, lo, uint64(r.Num))
+	// Round half away from zero; frame is non-negative here.
+	if rem*2 >= uint64(r.Num) {
+		q++
+	}
+	if q > math.MaxInt64 {
+		return 0, New(CodeOverflow, ErrOverflow, "timestamp too large")
+	}
+	return int64(q), nil
 }
 
 // NanosToFrame converts a nanosecond timestamp to the nearest frame index.
@@ -89,14 +114,22 @@ func (r Rate) NanosToFrame(nanos int64) (int64, error) {
 	if nanos < 0 {
 		return 0, New(CodeNegative, ErrNegative, fmt.Sprintf("nanos %d", nanos))
 	}
-	// nanos*Num can overflow for very large inputs; split into whole
-	// seconds and remainder in that case.
-	if nanos > math.MaxInt64/r.Num {
-		sec := nanos / Second
-		rem := nanos % Second
-		return sec*r.Num/r.Den + divRound(rem*r.Num, Second*r.Den), nil
+	// Compute nanos*Num/(Second*Den) exactly using 128-bit intermediates so
+	// large or unreduced rates cannot overflow.
+	den := uint64(Second) * uint64(r.Den)
+	hi, lo := bits.Mul64(uint64(nanos), uint64(r.Num))
+	if hi >= den {
+		return 0, New(CodeOverflow, ErrOverflow, "timestamp too large for rate")
 	}
-	return divRound(nanos*r.Num, Second*r.Den), nil
+	q, rem := bits.Div64(hi, lo, den)
+	// Round half away from zero, matching FrameToNanos.
+	if rem >= den/2+den%2 {
+		q++
+	}
+	if q > math.MaxInt64 {
+		return 0, New(CodeOverflow, ErrOverflow, "frame index too large")
+	}
+	return int64(q), nil
 }
 
 // divRound performs round-half-away-from-zero division and reports whether

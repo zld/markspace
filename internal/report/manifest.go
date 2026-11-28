@@ -91,6 +91,18 @@ type ProgramRecord struct {
 	Conflicts   []ConflictRecord  `json:"conflicts"`
 	Missing     []MissingRecord   `json:"missing"`
 	Roles       []string          `json:"roles"`
+	// Metrics are per-program readings; manifest-level Metrics holds the
+	// conservative aggregate across programs.
+	Metrics  MetricsRecord    `json:"metrics"`
+	Coverage []CoverageRecord `json:"coverage"`
+}
+
+// CoverageRecord reports per-track time coverage for a program.
+type CoverageRecord struct {
+	Kind        string  `json:"kind"`
+	CoveredNs   int64   `json:"covered_ns"`
+	ProgramNs   int64   `json:"program_ns"`
+	CoveragePct float64 `json:"coverage_pct"`
 }
 
 // MetricsRecord quantifies the measurable quality targets.
@@ -197,6 +209,10 @@ func (m *Manifest) Canonicalise() {
 			return p.Missing[a].StartNs < p.Missing[b].StartNs
 		})
 		sort.Strings(p.Roles)
+		sort.SliceStable(p.Coverage, func(a, b int) bool { return p.Coverage[a].Kind < p.Coverage[b].Kind })
+		for i := range p.Coverage {
+			p.Coverage[i].CoveragePct = round3(p.Coverage[i].CoveragePct)
+		}
 	}
 	sort.SliceStable(m.Errors, func(i, j int) bool {
 		if m.Errors[i].Module != m.Errors[j].Module {
