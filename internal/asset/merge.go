@@ -273,6 +273,9 @@ func expectedSpan(programSpan Interval, kind TrackKind, segs []TrackSegment) Int
 			end = s.Interval.End
 		}
 	}
+	// Video must cover the program span; other tracks are judged only over
+	// the span they themselves declare, so leading/trailing silence in a
+	// subtitle track is not reported as a missing asset.
 	if kind == TrackVideo {
 		start, end = programSpan.Start, programSpan.End
 	}

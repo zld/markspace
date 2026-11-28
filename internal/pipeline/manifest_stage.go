@@ -103,6 +103,7 @@ func (e *Engine) manifestFrom(run *Run, mo mergeOutput) report.Manifest {
 		if po.Metrics.TargetBps != 0 || po.Metrics.PSNRDb != 0 {
 			m.Metrics = mergeMetrics(m.Metrics, po.Metrics)
 		}
+		pr.Metrics = po.Metrics
 	}
 	m.Errors = append([]report.ErrorRecord(nil), e.errors...)
 	m.Cache = report.CacheStatsRecord{
@@ -122,11 +123,15 @@ func (e *Engine) manifestFrom(run *Run, mo mergeOutput) report.Manifest {
 		}
 	}
 	if run != nil {
-		m.Recovery.Resumed = run.Recovery.Resumed || run.Recovery.StagingPurged > 0
-		if m.Recovery.ResumeFrom == "" {
-			m.Recovery.ResumeFrom = run.Recovery.ResumeFrom
+		m.Recovery = report.RecoveryRecord{
+			Resumed:       run.Recovery.Resumed || run.Recovery.StagingPurged > 0,
+			ResumeFrom:    run.Recovery.ResumeFrom,
+			LastComplete:  m.Recovery.LastComplete,
+			Skipped:       run.Recovery.Skipped,
+			Rerun:         run.Recovery.Rerun,
+			PartialCount:  len(run.Recovery.PartialStages),
+			StagingPurged: run.Recovery.StagingPurged,
 		}
-		m.Recovery.StagingPurged = run.Recovery.StagingPurged
 	}
 	m.Recount()
 	m.Canonicalise()

@@ -379,19 +379,25 @@ type Recovery struct {
 	PartialStages  []string `json:"partial_stages"`
 	BeforeManifest string   `json:"before_manifest"`
 	BeforeRunID    string   `json:"before_run_id"`
-	// Resumed and StagingPurged are run-scoped facts filled in by the caller.
+	// Resumed, StagesSkipped and StagingPurged are run-scoped facts filled in
+	// by the caller.
 	Resumed       bool `json:"resumed"`
+	StagesSkipped int  `json:"stages_skipped"`
 	StagingPurged int  `json:"staging_purged"`
 }
 
-// PlanRecovery inspects st and the filesystem and reports the resume point.
+// pipelineStages are the stages the pipeline itself executes. Verify is a
+// post-hoc check, not a pipeline stage, so recovery never plans to run it.
+var pipelineStages = []string{StageDiscover, StageIndex, StageSubtitle, StageMerge, StageReport}
+
+// PlanRecovery inspects st and reports the resume point.
 func PlanRecovery(st *State) Recovery {
 	rec := Recovery{
 		LastComplete:   st.LastComplete(),
 		BeforeManifest: st.Manifest,
 		BeforeRunID:    st.RunID,
 	}
-	for _, name := range Stages {
+	for _, name := range pipelineStages {
 		s, ok := st.Stages[name]
 		if ok && s.Status == "complete" {
 			rec.Skipped = append(rec.Skipped, name)

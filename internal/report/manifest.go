@@ -259,6 +259,7 @@ type digestView struct {
 // Digest returns the SHA-256 of the canonical core body.
 func (m Manifest) Digest() (string, error) {
 	m.Canonicalise()
+	m.Normalise()
 	view := digestView{
 		Schema:        m.Schema,
 		Processor:     m.Processor,
@@ -281,13 +282,51 @@ func (m Manifest) Digest() (string, error) {
 }
 
 // JSON renders the full manifest (including run metadata) deterministically.
+// Slices are emitted in empty rather than nil form so a manifest reloaded
+// from disk digests identically to the one that wrote it.
 func (m Manifest) JSON() ([]byte, error) {
 	m.Canonicalise()
+	m.Normalise()
 	body, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return nil, clock.Wrap(clock.CodeManifest, err)
 	}
 	return append(body, '\n'), nil
+}
+
+// Normalise replaces nil slices with empty ones so in-memory and persisted
+// forms share identical semantics (nil vs empty must not perturb reports).
+func (m *Manifest) Normalise() {
+	if m.Inputs == nil {
+		m.Inputs = []InputRecord{}
+	}
+	if m.Cues == nil {
+		m.Cues = []CueRecord{}
+	}
+	if m.Programs == nil {
+		m.Programs = []ProgramRecord{}
+	}
+	if m.Errors == nil {
+		m.Errors = []ErrorRecord{}
+	}
+	for i := range m.Programs {
+		p := &m.Programs[i]
+		if p.Selections == nil {
+			p.Selections = []SelectionRecord{}
+		}
+		if p.Conflicts == nil {
+			p.Conflicts = []ConflictRecord{}
+		}
+		if p.Missing == nil {
+			p.Missing = []MissingRecord{}
+		}
+		if p.Roles == nil {
+			p.Roles = []string{}
+		}
+		if p.Coverage == nil {
+			p.Coverage = []CoverageRecord{}
+		}
+	}
 }
 
 // Recount recomputes the aggregate counters from the program records.

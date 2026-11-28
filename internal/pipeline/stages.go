@@ -12,6 +12,7 @@ import (
 	"archivectl/internal/checkpoint"
 	"archivectl/internal/clock"
 	"archivectl/internal/mp4"
+	"archivectl/internal/report"
 	"archivectl/internal/rtp"
 	"archivectl/internal/subtitle"
 )
@@ -65,16 +66,22 @@ func (e *Engine) Run() (*Run, error) {
 			e.st.FailStage(st.name, ferr.Error(), e.now())
 			_ = e.save()
 			run.Errors = e.errors
+			run.ExitCode = e.classifyExit(clock.CodeOf(ferr))
 			run.Manifest = e.buildManifest(run)
+			run.Manifest.ExitCode = run.ExitCode
 			digest, _ := run.Manifest.Digest()
 			run.Digest = digest
-			run.ExitCode = e.classifyExit(clock.CodeOf(ferr))
-			run.Manifest.ExitCode = run.ExitCode
 			return run, nil
 		}
 		if !e.st.NeedsStage(st.name, fp) {
 			run.Recovery.Skipped = appendUnique(run.Recovery.Skipped, st.name)
+			run.Recovery.StagesSkipped++
 			e.hydrateStage(st.name)
+			if st.name == checkpoint.StageIndex {
+				// The index stage is skipped, so no probe runs; revalidate the
+				// caches directly so the report still states what was reused.
+				e.probeCaches()
+			}
 			continue
 		}
 		// Input fingerprint changed: drop this stage and everything after it.
@@ -82,8 +89,9 @@ func (e *Engine) Run() (*Run, error) {
 			dropped := e.st.InvalidateFrom(st.name)
 			run.Recovery.Rerun = append(run.Recovery.Rerun, dropped...)
 		}
-		run.Recovery.Resumed = true
-		run.Recovery.ResumeFrom = st.name
+		if run.Recovery.ResumeFrom == "" {
+			run.Recovery.ResumeFrom = st.name
+		}
 		if err := e.st.BeginStage(st.name, fp, e.now()); err != nil {
 			return nil, err
 		}
@@ -93,12 +101,18 @@ func (e *Engine) Run() (*Run, error) {
 			return e.handleStageFailure(run, st.name, err)
 		}
 		if e.opts.InterruptAtStage == st.name {
-			// The stage's checkpoint is already on disk. Simulate the process
-			// dying here; a later run resumes after this stage.
-			injected := clock.New(clock.CodeInterrupted, clock.ErrInterrupted, "injected interruption after checkpoint "+st.name)
-			e.st.FailStage(st.name, injected.Error(), e.now())
-			_ = e.save()
-			return e.handleStageFailure(run, st.name, injected)
+			// The stage's checkpoint is already durably on disk. Simulate the
+			// process dying here without marking the stage failed: a later
+			// run resumes from the following stage.
+			e.addClockError("pipeline", clock.New(clock.CodeInterrupted, clock.ErrInterrupted,
+				"injected interruption after checkpoint "+st.name), false, st.name)
+			run.Errors = e.errors
+			run.ExitCode = ExitRecovery
+			run.Manifest = e.buildManifest(run)
+			run.Manifest.ExitCode = ExitRecovery
+			digest, _ := run.Manifest.Digest()
+			run.Digest = digest
+			return run, nil
 		}
 		if e.opts.FailStage == st.name {
 			injected := clock.New(clock.CodeInterrupted, clock.ErrInterrupted, "injected failure at stage "+st.name)
@@ -108,24 +122,27 @@ func (e *Engine) Run() (*Run, error) {
 		}
 	}
 
-	// Everything completed. Compare against the prior manifest digest, then
-	// persist the final manifest unless the caller asked for a dry run.
+	// Everything completed. The exit code is part of the manifest digest, so
+	// it must be finalised before the digest is computed and persisted.
 	e.st.Staging = nil
 	e.st.HalfBuilt = 0
 	run.Errors = e.errors
+	run.ExitCode = e.classifyExit("")
+	run.Recovery.Resumed = len(run.Recovery.Skipped) > 0
 	run.Manifest = e.buildManifest(run)
+	run.Manifest.ExitCode = run.ExitCode
+	run.Manifest.HalfBuilt = e.halfBuiltCount()
 	digest, derr := run.Manifest.Digest()
 	if derr != nil {
 		return nil, derr
 	}
 	run.Digest = digest
+	run.CacheEvents = append([]CacheEvent(nil), e.events...)
+	run.CacheStats = e.store.Stats()
 	run.SameDigest = prevDigest != "" && prevDigest == digest
 	run.Previous = prevDigest
 	e.st.Manifest = digest
 	if e.opts.SkipCheckpointWrite {
-		run.ExitCode = e.classifyExit("")
-		run.Manifest.ExitCode = run.ExitCode
-		run.Manifest.HalfBuilt = e.halfBuiltCount()
 		return run, nil
 	}
 	if err := e.save(); err != nil {
@@ -134,8 +151,6 @@ func (e *Engine) Run() (*Run, error) {
 		}
 		return nil, err
 	}
-	run.ExitCode = e.classifyExit("")
-	run.Manifest.ExitCode = run.ExitCode
 	return run, nil
 }
 
@@ -151,7 +166,7 @@ func (e *Engine) classifyExit(code string) int {
 		clock.CodeFieldRange, clock.CodeCueRange, clock.CodeSubtitle:
 		return ExitInput
 	}
-	if e.hasDamagedInputs() {
+	if e.damaged || e.hasDamagedInputs() {
 		return ExitInput
 	}
 	return ExitOK
@@ -160,13 +175,12 @@ func (e *Engine) classifyExit(code string) int {
 // handleStageFailure builds a partial report and decides the exit code.
 func (e *Engine) handleStageFailure(run *Run, stage string, cause error) (*Run, error) {
 	run.Errors = e.errors
+	run.ExitCode = e.classifyExit(clock.CodeOf(cause))
 	run.Manifest = e.buildManifest(run)
+	run.Manifest.ExitCode = run.ExitCode
 	run.Manifest.Recovery.Rerun = appendUnique(run.Manifest.Recovery.Rerun, stage)
 	digest, _ := run.Manifest.Digest()
 	run.Digest = digest
-	code := clock.CodeOf(cause)
-	run.ExitCode = e.classifyExit(code)
-	run.Manifest.ExitCode = run.ExitCode
 	return run, nil
 }
 
@@ -253,7 +267,12 @@ func (e *Engine) stageIndex() error {
 	}
 	digest := asset.DigestBytes([]byte(indexSummary(e.results)))
 	path := filepath.Join(e.opts.WorkDir, "index.json")
-	body, err := marshalStable(indexArtifact{Indexes: sortedIndexes(e.results), Raw: raws})
+	body, err := marshalStable(indexArtifact{
+		Indexes: sortedIndexes(e.results),
+		Raw:     raws,
+		Errors:  e.errorsForStage(checkpoint.StageIndex),
+		Damaged: e.damaged,
+	})
 	if err != nil {
 		return err
 	}
@@ -272,10 +291,15 @@ type rawInput struct {
 	Size int64  `json:"size"`
 }
 
-// indexArtifact is the persisted output of the index stage.
+// indexArtifact is the persisted output of the index stage. Recorded issues
+// travel with the artifact so a resumed run reports exactly what the original
+// run reported; otherwise skipping the stage would silently drop errors and
+// change the manifest digest.
 type indexArtifact struct {
-	Indexes []*mp4.Index `json:"indexes"`
-	Raw     []rawInput   `json:"raw"`
+	Indexes []*mp4.Index         `json:"indexes"`
+	Raw     []rawInput           `json:"raw"`
+	Errors  []report.ErrorRecord `json:"errors"`
+	Damaged bool                 `json:"damaged"`
 }
 
 // sortedIndexes returns indexes ordered by path for deterministic artifacts.
@@ -312,6 +336,7 @@ func (e *Engine) loadIndexArtifact() (map[string]rawInput, bool) {
 	for _, r := range art.Raw {
 		raws[r.Path] = r
 	}
+	e.replayErrors(art.Errors, art.Damaged)
 	return raws, true
 }
 
@@ -324,14 +349,16 @@ func (e *Engine) indexVideo(path, raw string, size int64) *mp4.Index {
 		return nil
 	}
 	if idx.Truncated {
+		e.markDamaged()
 		for _, is := range idx.Issues {
 			e.addError("mp4", is.Code, is.Offset, 0, is.Detail, true, checkpoint.StageIndex)
 		}
 	}
-	// Content cache: keyed only by essence. It survives a re-wrap, but the
-	// source digest check still governs whether the payload may be reused.
+	// Content cache: keyed and source-verified by essence digest. A re-wrap
+	// changes the raw bytes but not the essence, so reuse is correct; a
+	// same-path replacement changes the essence digest and misses.
 	contentKey := asset.ContentKey(idx.ContentDigest)
-	contentSrc := cache.SourceRef{Path: path, Hash: raw, Processor: asset.ProcessorVersion}
+	contentSrc := cache.SourceRef{Path: path, Hash: idx.ContentDigest, Processor: asset.ProcessorVersion}
 	contentHit := false
 	if idx.ContentDigest != "" {
 		contentHit = e.probe("content", path, contentKey, contentSrc, []byte(idx.ContentDigest))
@@ -339,21 +366,65 @@ func (e *Engine) indexVideo(path, raw string, size int64) *mp4.Index {
 			e.contentOK++
 		}
 	}
-	// Container index: invalidated whenever the layout fingerprint changes.
+	// Container index: its cache identity is the layout digest, so a
+	// metadata-only edit (same layout) still hits while a re-wrap misses.
 	containerKey := asset.ContainerKey(idx.ContainerDigest)
 	body, _ := json.Marshal(idx)
+	containerSrc := cache.SourceRef{Path: path, Hash: idx.ContainerDigest, Processor: asset.ProcessorVersion}
 	containerHit := false
 	if idx.ContainerDigest != "" {
-		containerHit = e.probe("container", path, containerKey, contentSrc, body)
+		containerHit = e.probe("container", path, containerKey, containerSrc, body)
 	}
-	// Metadata index: only metadata edits invalidate this.
+	// Metadata index: its identity is the metadata digest, so essence or
+	// layout edits leave it valid while a metadata edit misses.
 	if idx.MetadataDigest != "" {
 		metaKey := asset.MetadataKey(idx.MetadataDigest)
-		e.probe("metadata", path, metaKey, contentSrc, []byte(idx.MetadataDigest))
+		metaSrc := cache.SourceRef{Path: path, Hash: idx.MetadataDigest, Processor: asset.ProcessorVersion}
+		e.probe("metadata", path, metaKey, metaSrc, []byte(idx.MetadataDigest))
 	}
 	_ = contentHit
 	_ = containerHit
 	return idx
+}
+
+// probeCaches revalidates every cache namespace for each indexed video when
+// the index stage itself was skipped.
+func (e *Engine) probeCaches() {
+	for _, in := range e.inputs {
+		if in.Role != RoleVideo {
+			continue
+		}
+		idx, ok := e.results[in.Path]
+		if !ok {
+			continue
+		}
+		checks := []struct {
+			kind   string
+			key    string
+			digest string
+		}{
+			{"content", asset.ContentKey(idx.ContentDigest), idx.ContentDigest},
+			{"container", asset.ContainerKey(idx.ContainerDigest), idx.ContainerDigest},
+			{"metadata", asset.MetadataKey(idx.MetadataDigest), idx.MetadataDigest},
+		}
+		for _, c := range checks {
+			if c.digest == "" {
+				continue
+			}
+			look := e.store.Get(c.key, cache.SourceRef{Path: in.Path, Hash: c.digest, Processor: asset.ProcessorVersion})
+			ev := CacheEvent{Path: in.Path, Kind: c.kind, Status: string(look.Status)}
+			if look.Hit() {
+				e.hits++
+				if c.kind == "content" {
+					e.contentOK++
+				}
+			} else {
+				e.misses++
+				ev.Rebuilt = true
+			}
+			e.events = append(e.events, ev)
+		}
+	}
 }
 
 // probe validates a cache key against the source and records the outcome.
@@ -432,6 +503,8 @@ func (e *Engine) stageSubtitle() error {
 	art := subtitleArtifact{
 		Subtitles: sortedSubs(e.subs),
 		RTP:       sortedRTP(e.rtps),
+		Errors:    e.errorsForStage(checkpoint.StageSubtitle),
+		Damaged:   e.damaged,
 	}
 	body, err := marshalStable(art)
 	if err != nil {
@@ -445,10 +518,13 @@ func (e *Engine) stageSubtitle() error {
 	return e.save()
 }
 
-// subtitleArtifact persists parsed subtitle and RTP results for resumption.
+// subtitleArtifact persists parsed subtitle and RTP results for resumption,
+// including the issues they produced.
 type subtitleArtifact struct {
-	Subtitles []subtitleEntry `json:"subtitles"`
-	RTP       []rtpEntry      `json:"rtp"`
+	Subtitles []subtitleEntry      `json:"subtitles"`
+	RTP       []rtpEntry           `json:"rtp"`
+	Errors    []report.ErrorRecord `json:"errors"`
+	Damaged   bool                 `json:"damaged"`
 }
 
 type subtitleEntry struct {
@@ -510,7 +586,18 @@ func (e *Engine) loadSubtitleArtifact() bool {
 			e.rtps[r.Path] = r.Timeline
 		}
 	}
+	e.replayErrors(art.Errors, art.Damaged)
 	return true
+}
+
+// replayErrors restores errors recorded by a skipped stage.
+func (e *Engine) replayErrors(errs []report.ErrorRecord, damaged bool) {
+	for _, er := range errs {
+		e.addError(er.Module, er.Code, er.Offset, er.Line, er.Detail, er.Recovered, er.Stage)
+	}
+	if damaged {
+		e.markDamaged()
+	}
 }
 
 func (e *Engine) parseSubtitle(in Input) {
@@ -529,8 +616,12 @@ func (e *Engine) parseSubtitle(in Input) {
 	// Bound-check against the video of the same program, if present.
 	if dur := e.programDuration(in.Program); dur > 0 {
 		for _, is := range subtitle.CheckBounds(res.Cues, dur) {
+			e.markDamaged()
 			e.addError("subtitle", is.Code, is.Offset, is.Line, is.Detail, true, checkpoint.StageSubtitle)
 		}
+	}
+	if !res.Complete {
+		e.markDamaged()
 	}
 	body, _ := json.Marshal(res)
 	key := asset.SubtitleKey(raw)

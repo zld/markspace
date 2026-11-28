@@ -111,13 +111,21 @@ func (e *Engine) mergeProgram(g programInputs) (programOutput, error) {
 		po.Roles = appendUnique(po.Roles, "video")
 	}
 	// Subtitle segments: each parsed cue set is a segment over its cue span.
+	// Cues that begin past the program's media duration are excluded from the
+	// mapping (they are reported separately as out-of-range) so a bad cue
+	// cannot distort the program span or manufacture a fake conflict.
+	mediaDuration := e.programDuration(g.key)
 	for _, in := range g.subs {
 		res, ok := e.subs[in.Path]
 		if !ok || len(res.Cues) == 0 {
 			continue
 		}
-		start, end := res.Cues[0].Start, res.Cues[0].End
-		for _, c := range res.Cues {
+		cues := mergeableCues(res.Cues, mediaDuration)
+		if len(cues) == 0 {
+			continue
+		}
+		start, end := cues[0].Start, cues[0].End
+		for _, c := range cues {
 			if c.Start < start {
 				start = c.Start
 			}
@@ -129,20 +137,21 @@ func (e *Engine) mergeProgram(g programInputs) (programOutput, error) {
 			continue
 		}
 		start, end = shiftSpan(in, start, end)
+		digest := cuesDigest(cues)
 		segments = append(segments, asset.TrackSegment{
 			Program:   asset.ProgramKey(g.key),
 			Kind:      asset.TrackSubtitle,
-			VersionID: versionID(in.Path, resDigest(res)),
+			VersionID: versionID(in.Path, digest),
 			Path:      in.Path,
 			Interval:  asset.Interval{Start: start, End: end},
-			Digest:    resDigest(res),
+			Digest:    digest,
 			Priority:  in.Priority,
 		})
 		if end > spanEnd {
 			spanEnd = end
 		}
 		po.Roles = appendUnique(po.Roles, "subtitle")
-		for _, c := range res.Cues {
+		for _, c := range cues {
 			po.Cues = append(po.Cues, cueDigest{
 				VersionID: versionID(in.Path, resDigest(res)),
 				Index:     c.Index,
@@ -182,6 +191,11 @@ func (e *Engine) mergeProgram(g programInputs) (programOutput, error) {
 	programs = append(programs, asset.ProgramKey(g.key))
 	spans[asset.ProgramKey(g.key)] = po.Span
 	kinds := kindsFromRoles(po.Roles)
+	for _, role := range e.opts.Required[g.key] {
+		if kind, ok := kindForRole(role); ok {
+			kinds = appendKindUnique(kinds, kind)
+		}
+	}
 	rules := combineRules(e.opts.Rules, e.opts.Priority)
 	results := asset.MapPrograms(programs, spans, kinds, segments, rules)
 	po.Results = results
@@ -203,6 +217,27 @@ func shiftSpan(in Input, start, end int64) (int64, int64) {
 		return start, end
 	}
 	return start + in.SpanStart, end + in.SpanStart
+}
+
+func kindForRole(role Role) (asset.TrackKind, bool) {
+	switch role {
+	case RoleVideo:
+		return asset.TrackVideo, true
+	case RoleSubtitle:
+		return asset.TrackSubtitle, true
+	case RoleRTP:
+		return asset.TrackAudio, true
+	}
+	return "", false
+}
+
+func appendKindUnique(kinds []asset.TrackKind, k asset.TrackKind) []asset.TrackKind {
+	for _, existing := range kinds {
+		if existing == k {
+			return kinds
+		}
+	}
+	return append(kinds, k)
 }
 
 func kindsFromRoles(roles []string) []asset.TrackKind {
@@ -241,15 +276,37 @@ func shortDigest(s string) string {
 	return s[:12]
 }
 
-func resDigest(r subtitle.Result) string {
+// mergeableCues drops cues starting at or beyond the media duration and
+// clamps cues that merely overrun the end.
+func mergeableCues(cues []subtitle.Cue, duration int64) []subtitle.Cue {
+	if duration <= 0 {
+		return cues
+	}
+	out := make([]subtitle.Cue, 0, len(cues))
+	for _, c := range cues {
+		if c.Start >= duration {
+			continue
+		}
+		if c.End > duration {
+			c.End = duration
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// cuesDigest hashes a cue set independent of its containing file format.
+func cuesDigest(cues []subtitle.Cue) string {
 	h := asset.NewDigest()
-	for _, c := range r.Cues {
+	for _, c := range cues {
 		asset.WriteInt(h, c.Start)
 		asset.WriteInt(h, c.End)
 		asset.WriteString(h, c.TextJoined())
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
+
+func resDigest(r subtitle.Result) string { return cuesDigest(r.Cues) }
 
 // programMetrics computes the quantitative targets for a program using the
 // first video version and the subtitle cue alignment.

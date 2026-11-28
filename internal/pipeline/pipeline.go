@@ -60,8 +60,12 @@ type Options struct {
 	Inputs     []Input
 	Rules      asset.RuleSet
 	Priority   []asset.PriorityRule
-	MaxBytes   int64
-	Now        func() int64
+	// Required declares tracks a program must carry even when no input of
+	// that kind was supplied. A declared-but-absent track is reported missing;
+	// without a requirement, only observed tracks are checked.
+	Required map[string][]Role
+	MaxBytes int64
+	Now      func() int64
 	// FailStage, when set, injects a failure at the end of that stage.
 	FailStage string
 	// InterruptAtStage simulates a hard interruption just after that stage's
@@ -121,6 +125,7 @@ type Engine struct {
 	digMiss   int
 	procMis   int
 	contentOK int
+	damaged   bool
 
 	inputs   []Input
 	programs []string
@@ -194,13 +199,18 @@ func canonicalInputs(in []Input) []Input {
 	return out
 }
 
-// addError records a cross-module error.
+// addError records a cross-module error. An error that makes the run's inputs
+// unfit for a clean result marks the run as damaged (exit 2) even though it is
+// fully reported and the pipeline recovered far enough to continue.
 func (e *Engine) addError(module, code string, offset int64, line int, detail string, recovered bool, stage string) {
 	e.errors = append(e.errors, report.ErrorRecord{
 		Module: module, Code: code, Offset: offset, Line: line,
 		Detail: detail, Recovered: recovered, Stage: stage,
 	})
 }
+
+// markDamaged flags the input set as carrying a reported but real defect.
+func (e *Engine) markDamaged() { e.damaged = true }
 
 // addClockError records a clock.Error keeping code, offset and line.
 func (e *Engine) addClockError(module string, err error, recovered bool, stage string) {
