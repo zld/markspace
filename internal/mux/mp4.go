@@ -147,11 +147,11 @@ func writeTo(w io.WriteSeeker, tracks []TrackSource, opts Options) (*Result, err
 		return nil, report.New(report.StageMux, report.ClassIO, "cannot write ftyp").Wrap(err)
 	}
 
-	// Copy each sample's compressed bytes unchanged. Nothing is decoded and no
-	// byte inside a payload is rewritten.
+	// Provenance and the sample table both need the payload sizes and hashes.
+	// Collect those (small, fixed-size records), but do not retain the payload
+	// bytes themselves: the mdat is streamed one bounded sample at a time.
 	provenance := make([]Provenance, 0, layout.sampleCount)
-	payloads := make([][]byte, 0, layout.sampleCount)
-	fileOff := dataStart
+	totalPayload := int64(0)
 	for _, tr := range tracks {
 		for trackIdx, item := range tr.Timeline {
 			buf, err := item.Asset.ReadSample(item.Track, item.Sample)
@@ -168,7 +168,6 @@ func writeTo(w io.WriteSeeker, tracks []TrackSource, opts Options) (*Result, err
 				SourceSample: item.Index,
 				OutputTrack:  tr.ID,
 				OutputSample: trackIdx,
-				OutputOffset: fileOff,
 				InputOffset:  item.Sample.Offset,
 				Size:         int64(len(buf)),
 				PTSRaw:       item.Sample.RawPTS,
@@ -176,15 +175,11 @@ func writeTo(w io.WriteSeeker, tracks []TrackSource, opts Options) (*Result, err
 				SHA256:       hashBytes(buf),
 			}
 			provenance = append(provenance, prov)
-			payloads = append(payloads, buf)
-			fileOff += int64(len(buf))
+			totalPayload += int64(len(buf))
 		}
 	}
 
-	mdatLen := int64(0)
-	for _, b := range payloads {
-		mdatLen += int64(len(b))
-	}
+	mdatLen := totalPayload
 	if mdatLen+8 > math.MaxUint32 {
 		return nil, report.New(report.StageMux, report.ClassSampleTooLarge,
 			"output mdat %d bytes exceeds 32-bit box size", mdatLen+8)
@@ -195,9 +190,22 @@ func writeTo(w io.WriteSeeker, tracks []TrackSource, opts Options) (*Result, err
 	if _, err := w.Write(hdr); err != nil {
 		return nil, report.New(report.StageMux, report.ClassIO, "cannot write mdat header").Wrap(err)
 	}
-	for _, b := range payloads {
-		if _, err := w.Write(b); err != nil {
-			return nil, report.New(report.StageMux, report.ClassIO, "cannot write sample payload").Wrap(err)
+	fileOff := dataStart
+	pIdx := 0
+	for _, tr := range tracks {
+		for trackIdx, item := range tr.Timeline {
+			buf, err := item.Asset.ReadSample(item.Track, item.Sample)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := w.Write(buf); err != nil {
+				return nil, report.New(report.StageMux, report.ClassIO,
+					"cannot write sample payload").Wrap(err)
+			}
+			provenance[pIdx].OutputOffset = fileOff
+			provenance[pIdx].OutputSample = trackIdx
+			fileOff += int64(len(buf))
+			pIdx++
 		}
 	}
 	if _, err := w.Write(layout.moov); err != nil {
