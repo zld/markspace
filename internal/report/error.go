@@ -249,7 +249,19 @@ func (m *Multi) Sorted() []*Error {
 		if a.Track != b.Track {
 			return a.Track < b.Track
 		}
-		return a.Sample < b.Sample
+		if a.Sample != b.Sample {
+			return a.Sample < b.Sample
+		}
+		if a.Offset.Type != b.Offset.Type {
+			return a.Offset.Type < b.Offset.Type
+		}
+		if a.Offset.Value != b.Offset.Value {
+			return a.Offset.Value < b.Offset.Value
+		}
+		if a.Class != b.Class {
+			return a.Class < b.Class
+		}
+		return a.Message < b.Message
 	})
 	return out
 }
