@@ -62,7 +62,7 @@ func TestMP4EditListAndSparseSyncPreserved(t *testing.T) {
 	if video == nil {
 		t.Fatal("track 1 missing")
 	}
-	if len(video.Edits) != 1 || video.Edits[0].MediaTime != fixture.NormalMediaTime {
+	if len(video.Edits) != 1 || video.Edits[0].MediaTime != 1500 {
 		t.Fatalf("edit list not preserved: %+v", video.Edits)
 	}
 	sync := 0

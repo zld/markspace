@@ -286,9 +286,15 @@ func buildTrak(s spec, tr trackSpec, offsets []int64) []byte {
 	var children [][]byte
 	children = append(children, marshalBox(tkhd))
 	if s.editList {
+		mediaTime := 0
+		if tr.kind == "video" {
+			// Match the composition offset the fixture applies, so the edit
+			// selects exactly the first presented sample.
+			mediaTime = 1500
+		}
 		elst := &mp4.Elst{EntryCount: 1, Entries: []mp4.ElstEntry{{
 			SegmentDurationV0: uint32(tr.samples * 30),
-			MediaTimeV0:       int32(NormalMediaTime),
+			MediaTimeV0:       int32(mediaTime),
 		}}}
 		children = append(children, wrapBox("edts", marshalBox(elst)))
 	}
