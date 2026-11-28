@@ -21,10 +21,10 @@ type ScanResult struct {
 	Faults      fault.Report `json:"faults"`
 }
 
-// InDamagedRegion reports whether the byte at offset lies beyond the last
-// confirmed byte of the stream.
-func (r ScanResult) InDamagedRegion(offset int64) bool {
-	return r.DamagedFrom >= 0 && offset > r.DamagedFrom
+// InDamagedRegion reports whether the half-open extent [start,end) touches or
+// extends past the last confirmed byte of the stream.
+func (r ScanResult) InDamagedRegion(start, end int64) bool {
+	return r.DamagedFrom >= 0 && end > r.DamagedFrom
 }
 
 // Scan dispatches to the scanner for codec. expected is the size declared by
@@ -281,6 +281,15 @@ func scanAnnexB(codec Codec, data []byte, expected int64) ScanResult {
 		if codec == CodecH265 {
 			vcl = isH265VCL(info.typeCode)
 			keyframe = h265Keyframe(info.typeCode)
+		}
+		if next < 0 && res.DamagedFrom >= 0 {
+			// The stream declares more bytes than are present. The last unit
+			// runs to the buffer end without a following start code, so its
+			// extent cannot be confirmed.
+			unit.Complete = false
+			rng := fault.ByteRange{Start: int64(pos), End: int64(end)}
+			res.Faults.Add(fault.Fault{Kind: fault.KindTruncatedSegment, Bytes: &rng,
+				Detail: "trailing unit extent cannot be confirmed before the damaged tail"})
 		}
 		if vcl {
 			firstSlice, complete := parseFirstSlice(codec, header[info.headerLen:])

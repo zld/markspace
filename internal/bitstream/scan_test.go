@@ -294,3 +294,32 @@ func TestScanRejectsUnknownCodec(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestTruncatedTailMarksLastUnitIncomplete(t *testing.T) {
+	stream := annexB([]byte{0x67, 0x42}, h264IDR(0), h264P(0), h264P(0))
+	cut := stream[:len(stream)-3]
+	res, _ := Scan(CodecH264, cut, int64(len(stream)))
+	if res.DamagedFrom != int64(len(cut)) {
+		t.Fatalf("damaged boundary = %d, want %d", res.DamagedFrom, len(cut))
+	}
+	last := res.Units[len(res.Units)-1]
+	if last.Complete {
+		t.Fatalf("trailing unit must be incomplete: %+v", last)
+	}
+	// The trailing unit's payload ends exactly at the cut; the damage is the
+	// missing tail after it, so the boundary coincides with its end.
+	if res.InDamagedRegion(last.Start, last.End) {
+		t.Fatal("unit ending exactly at the boundary is fully confirmed")
+	}
+	if res.DamagedFrom != last.End {
+		t.Fatalf("boundary %d should equal last unit end %d", res.DamagedFrom, last.End)
+	}
+	if res.InDamagedRegion(res.Units[0].Start, res.Units[0].End) {
+		t.Fatal("fully confirmed early unit must not be in the damaged region")
+	}
+	// A complete stream reports no damaged region.
+	full, _ := Scan(CodecH264, stream, int64(len(stream)))
+	if full.DamagedFrom != -1 || full.InDamagedRegion(0, 1) {
+		t.Fatalf("complete stream flagged damaged: %d", full.DamagedFrom)
+	}
+}
