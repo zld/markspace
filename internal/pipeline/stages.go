@@ -753,13 +753,13 @@ func (e *Engine) purgeStaging() int {
 // halfBuiltArtifacts lists staged files that recovery must delete.
 func (e *Engine) halfBuiltArtifacts() []string {
 	var out []string
-	staging := filepathJoin(e.opts.WorkDir, "staging")
+	staging := filepath.Join(e.opts.WorkDir, "staging")
 	entries, err := os.ReadDir(staging)
 	if err != nil {
 		return nil
 	}
 	for _, de := range entries {
-		out = append(out, filepathJoin(staging, de.Name()))
+		out = append(out, filepath.Join(staging, de.Name()))
 	}
 	sort.Strings(out)
 	return out
@@ -775,16 +775,4 @@ func (e *Engine) hasDamagedInputs() bool {
 		}
 	}
 	return false
-}
-
-func filepathJoin(parts ...string) string {
-	out := ""
-	for i, p := range parts {
-		if i == 0 {
-			out = p
-			continue
-		}
-		out = out + string(os.PathSeparator) + p
-	}
-	return out
 }

@@ -153,7 +153,7 @@ func (e *Engine) mergeProgram(g programInputs) (programOutput, error) {
 		po.Roles = appendUnique(po.Roles, "subtitle")
 		for _, c := range cues {
 			po.Cues = append(po.Cues, cueDigest{
-				VersionID: versionID(in.Path, resDigest(res)),
+				VersionID: versionID(in.Path, cuesDigest(cues)),
 				Index:     c.Index,
 				StartNs:   c.Start,
 				EndNs:     c.End,
@@ -305,8 +305,6 @@ func cuesDigest(cues []subtitle.Cue) string {
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
-
-func resDigest(r subtitle.Result) string { return cuesDigest(r.Cues) }
 
 // programMetrics computes the quantitative targets for a program using the
 // first video version and the subtitle cue alignment.

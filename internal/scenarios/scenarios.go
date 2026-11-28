@@ -12,7 +12,6 @@ import (
 	"sort"
 
 	"archivectl/internal/asset"
-	"archivectl/internal/cache"
 	"archivectl/internal/checkpoint"
 	"archivectl/internal/clock"
 	"archivectl/internal/fixture"
@@ -714,24 +713,6 @@ func trimSpace(s string) string {
 		end--
 	}
 	return s[start:end]
-}
-
-// CacheStats returns the cache state for a case work dir.
-func CacheStats(workDir string) cache.Stats {
-	s, err := cache.Open(cache.Options{Root: filepath.Join(workDir, "cache")})
-	if err != nil {
-		return cache.Stats{}
-	}
-	return s.Stats()
-}
-
-// ContentDigestOf returns the raw SHA-256 of a media file.
-func ContentDigestOf(path string) string {
-	fp, _, err := asset.DigestFile(path)
-	if err != nil {
-		return ""
-	}
-	return fp
 }
 
 // caseMapping builds a program with two overlapping video versions whose
