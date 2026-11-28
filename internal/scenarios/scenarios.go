@@ -92,6 +92,19 @@ func (r *Runner) caseDirs(name string) (fixtureDir, workDir string) {
 	return filepath.Join(root, "fixtures", name), filepath.Join(root, "work", name)
 }
 
+// resetCase clears a case's own directories so `demo --case all` is
+// idempotent: every invocation starts from the same cold state and produces
+// the same digest, regardless of what a previous demo left behind.
+func (r *Runner) resetCase(name string) error {
+	fixDir, workDir := r.caseDirs(name)
+	for _, dir := range []string{fixDir, workDir} {
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // buildCleanFixtures creates the canonical episode set for a case.
 func (r *Runner) buildCleanFixtures(dir string) (media, srt, vtt, rtpPath string, err error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -250,6 +263,9 @@ func (r *Runner) summarise(name string, run *pipeline.Run) Result {
 
 // caseClean builds the baseline twice and asserts digest stability.
 func (r *Runner) caseClean() (Result, error) {
+	if err := r.resetCase(CaseClean); err != nil {
+		return Result{}, err
+	}
 	fixDir, workDir := r.caseDirs(CaseClean)
 	media, srt, vtt, rtpPath, err := r.buildCleanFixtures(fixDir)
 	if err != nil {
@@ -277,6 +293,9 @@ func (r *Runner) caseClean() (Result, error) {
 // caseReplace rewrites the same path with new essence and checks the content
 // cache refuses to reuse the old entry.
 func (r *Runner) caseReplace() (Result, error) {
+	if err := r.resetCase(CaseReplace); err != nil {
+		return Result{}, err
+	}
 	fixDir, workDir := r.caseDirs(CaseReplace)
 	media, srt, vtt, rtpPath, err := r.buildCleanFixtures(fixDir)
 	if err != nil {
@@ -311,6 +330,9 @@ func (r *Runner) caseReplace() (Result, error) {
 
 // caseRewrap changes only the container layout and checks essence reuse.
 func (r *Runner) caseRewrap() (Result, error) {
+	if err := r.resetCase(CaseRewrap); err != nil {
+		return Result{}, err
+	}
 	fixDir, workDir := r.caseDirs(CaseRewrap)
 	media, srt, vtt, rtpPath, err := r.buildCleanFixtures(fixDir)
 	if err != nil {
@@ -342,6 +364,9 @@ func (r *Runner) caseRewrap() (Result, error) {
 
 // caseMetadata changes only metadata and checks the container index survives.
 func (r *Runner) caseMetadata() (Result, error) {
+	if err := r.resetCase(CaseMetadata); err != nil {
+		return Result{}, err
+	}
 	fixDir, workDir := r.caseDirs(CaseMetadata)
 	media, srt, vtt, rtpPath, err := r.buildCleanFixtures(fixDir)
 	if err != nil {
@@ -372,6 +397,9 @@ func (r *Runner) caseMetadata() (Result, error) {
 
 // caseTruncated cuts an MP4 mid-mdat and expects a coded, recovered error.
 func (r *Runner) caseTruncated() (Result, error) {
+	if err := r.resetCase(CaseTruncated); err != nil {
+		return Result{}, err
+	}
 	fixDir, workDir := r.caseDirs(CaseTruncated)
 	media, srt, vtt, rtpPath, err := r.buildCleanFixtures(fixDir)
 	if err != nil {
@@ -402,6 +430,9 @@ func (r *Runner) caseTruncated() (Result, error) {
 
 // caseCueRange feeds a VTT cue beyond the media duration.
 func (r *Runner) caseCueRange() (Result, error) {
+	if err := r.resetCase(CaseCueRange); err != nil {
+		return Result{}, err
+	}
 	fixDir, workDir := r.caseDirs(CaseCueRange)
 	media, srt, _, rtpPath, err := r.buildCleanFixtures(fixDir)
 	if err != nil {
@@ -433,6 +464,9 @@ func (r *Runner) caseCueRange() (Result, error) {
 
 // caseInterrupt kills the run after the index checkpoint, then resumes.
 func (r *Runner) caseInterrupt() (Result, error) {
+	if err := r.resetCase(CaseInterrupt); err != nil {
+		return Result{}, err
+	}
 	fixDir, workDir := r.caseDirs(CaseInterrupt)
 	media, srt, vtt, rtpPath, err := r.buildCleanFixtures(fixDir)
 	if err != nil {
@@ -463,6 +497,9 @@ func (r *Runner) caseInterrupt() (Result, error) {
 
 // caseRollback restores the previous manifest and reports both digests.
 func (r *Runner) caseRollback() (Result, error) {
+	if err := r.resetCase(CaseRollback); err != nil {
+		return Result{}, err
+	}
 	fixDir, workDir := r.caseDirs(CaseRollback)
 	media, srt, vtt, rtpPath, err := r.buildCleanFixtures(fixDir)
 	if err != nil {
@@ -701,6 +738,9 @@ func ContentDigestOf(path string) string {
 // conflict and list the program gaps; a second run with an explicit priority
 // rule must resolve the conflict and pick the declared version.
 func (r *Runner) caseMapping() (Result, error) {
+	if err := r.resetCase(CaseMapping); err != nil {
+		return Result{}, err
+	}
 	fixDir, workDir := r.caseDirs(CaseMapping)
 	if err := os.MkdirAll(fixDir, 0o755); err != nil {
 		return Result{}, err
