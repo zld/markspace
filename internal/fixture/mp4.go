@@ -69,6 +69,48 @@ type VideoSpec struct {
 	// UdtaTag, when set, adds a udta/meta free-form tag so the metadata
 	// digest changes without touching essence or layout.
 	UdtaTag string
+	// SampleJitterPct varies each sample's size deterministically by up to
+	// this percentage around SampleSize, so a measured bitrate differs
+	// slightly from the nominal encode target (as real encodes do).
+	SampleJitterPct uint32
+}
+
+// NominalBitrateBps is the declared encode bitrate implied by the spec:
+// sample size times frames per second.
+func (v VideoSpec) NominalBitrateBps() float64 {
+	fps := float64(v.FPS.Num) / float64(v.FPS.Den)
+	return float64(v.SampleSize) * 8 * fps
+}
+
+// sampleSizes returns the per-frame size schedule, applying deterministic
+// jitter when requested. The mean is SampleSize, so the measured bitrate is
+// close to the nominal target without being identical.
+func sampleSizes(spec VideoSpec) []uint32 {
+	sizes := make([]uint32, spec.Frames)
+	if spec.SampleJitterPct == 0 {
+		for i := range sizes {
+			sizes[i] = spec.SampleSize
+		}
+		return sizes
+	}
+	x := uint32(0x9E3779B9) ^ spec.SampleSize
+	top := uint64(spec.SampleJitterPct)
+	for i := range sizes {
+		x = x*1664525 + 1013904223
+		// Map into [-jitter, +jitter] percent deterministically.
+		if top == 0 {
+			sizes[i] = spec.SampleSize
+			continue
+		}
+		delta := int64(uint64(x>>8) % (2*top + 1))
+		delta -= int64(top)
+		v := int64(spec.SampleSize) * (100 + delta) / 100
+		if v < 1 {
+			v = 1
+		}
+		sizes[i] = uint32(v)
+	}
+	return sizes
 }
 
 // WriteMP4 writes a valid fast-start MP4 with one video track and returns the
@@ -201,9 +243,10 @@ func writeMdat(bw *BoxWriter, spec VideoSpec) (int64, error) {
 		return 0, err
 	}
 	payloadStart := int64(mdat.Offset + mdat.HeaderSize)
-	sample := make([]byte, spec.SampleSize)
+	sizes := sampleSizes(spec)
 	for i := uint32(0); i < spec.Frames; i++ {
-		fillSample(sample, i, spec.SampleSize)
+		sample := make([]byte, sizes[i])
+		fillSample(sample, i, sizes[i])
 		if _, err := bw.Write(sample); err != nil {
 			return 0, err
 		}
@@ -430,10 +473,7 @@ func writeStbl(bw *BoxWriter, spec VideoSpec, deltas []uint32) error {
 	if err := bw.End(); err != nil {
 		return err
 	}
-	sizes := make([]uint32, spec.Frames)
-	for i := range sizes {
-		sizes[i] = spec.SampleSize
-	}
+	sizes := sampleSizes(spec)
 	if _, err := bw.Start(mp4lib.BoxTypeStsz()); err != nil {
 		return err
 	}
@@ -469,13 +509,15 @@ func collapseDeltas(deltas []uint32) []mp4lib.SttsEntry {
 }
 
 func buildSampleOffsets(spec VideoSpec, payloadStart int64) ([]uint32, error) {
+	sizes := sampleSizes(spec)
 	offsets := make([]uint32, spec.Frames)
+	cur := payloadStart
 	for i := range offsets {
-		v := payloadStart + int64(i)*int64(spec.SampleSize)
-		if v < 0 || v > int64(^uint32(0)) {
-			return nil, fmt.Errorf("sample offset %d does not fit in stco", v)
+		if cur < 0 || cur > int64(^uint32(0)) {
+			return nil, fmt.Errorf("sample offset %d does not fit in stco", cur)
 		}
-		offsets[i] = uint32(v)
+		offsets[i] = uint32(cur)
+		cur += int64(sizes[i])
 	}
 	return offsets, nil
 }

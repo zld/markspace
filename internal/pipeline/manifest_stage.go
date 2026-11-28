@@ -139,10 +139,15 @@ func (e *Engine) manifestFrom(run *Run, mo mergeOutput) report.Manifest {
 }
 
 // mergeMetrics selects the conservative (worst) value across programs so a
-// single failing program fails the run-level metric.
+// single failing program fails the run-level metric. A record with no
+// measurable bitrate (for example a truncated container) does not overwrite a
+// real comparison, but it does keep the run from claiming success silently.
 func mergeMetrics(cur, next report.MetricsRecord) report.MetricsRecord {
 	if cur.TargetBps == 0 && cur.ActualBps == 0 {
 		return next
+	}
+	if next.TargetBps == 0 && next.ActualBps == 0 {
+		return cur
 	}
 	out := cur
 	if absF(next.BitrateDeltaPct) > absF(out.BitrateDeltaPct) {

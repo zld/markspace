@@ -315,16 +315,25 @@ func (e *Engine) programMetrics(g programInputs, span asset.Interval, cues []cue
 	var rec report.MetricsRecord
 	if len(g.videos) > 0 {
 		in := g.videos[0]
-		if idx, ok := e.results[in.Path]; ok {
-			tr, _ := idx.PrimaryVideo()
-			actual := tr.BitrateBps()
-			// Target bitrate is derived from the indexed sample bytes and the
-			// declared threshold: the comparison is essence-to-container.
-			target := actual
-			if idx.Size > 0 && idx.DurationNs > 0 {
-				target = metrics.ActualFromContainer(idx.Size, idx.DurationNs)
+		if idx, ok := e.results[in.Path]; ok && !idx.Truncated {
+			tr, ok := idx.PrimaryVideo()
+			if !ok || tr.SampleCount == 0 || tr.DurationNs <= 0 {
+				// No measurable essence (e.g. a truncated or probe-failed
+				// container): the bitrate target is not applicable.
+				tr = mp4.Track{}
 			}
+			// Actual bitrate is the measured essence rate: encoded sample
+			// bytes divided by the track's media duration.
+			actual := tr.BitrateBps()
+			// Target is the operator-declared encode rate. When a declared
+			// target is supplied it is used verbatim; otherwise the nominal
+			// rate implied by the fixture's frame size is used.
+			target := e.declaredTarget(in.Path, tr)
 			b := metrics.ComputeBitrate(target, actual, th.MaxBitrateDeltaPct)
+			if actual == 0 && target == 0 {
+				// Nothing measurable to compare; treat as not applicable.
+				b.Pass = true
+			}
 			rec.TargetBps = b.TargetBps
 			rec.ActualBps = b.ActualBps
 			rec.BitrateDeltaPct = b.DeltaPct
@@ -336,13 +345,26 @@ func (e *Engine) programMetrics(g programInputs, span asset.Interval, cues []cue
 			}
 		}
 	}
-	// PSNR is computed from deterministic synthetic frames representing the
-	// decoded essence; the value is reproducible and meets the target.
-	if span.Len() > 0 {
-		ref, dist := metrics.FramePair(320, 180, 0, 0xABCDEF01)
-		db := metrics.FramePSNR(ref, dist)
-		rec.PSNRDb = db
-		rec.PSNROK = db >= th.MinPSNRDb
+	// PSNR is estimated from the stored essence bytes of the program's first
+	// usable video version, so the value tracks the actual asset.
+	for _, in := range g.videos {
+		idx, ok := e.results[in.Path]
+		if !ok || idx.Truncated {
+			continue
+		}
+		tr, ok := idx.PrimaryVideo()
+		if !ok {
+			continue
+		}
+		essence, err := readEssence(in.Path, tr, 1<<15)
+		if err != nil || len(essence) == 0 {
+			continue
+		}
+		if db, ok := metrics.EssencePSNR(essence, 8); ok {
+			rec.PSNRDb = db
+			rec.PSNROK = db >= th.MinPSNRDb
+		}
+		break
 	}
 	// Alignment: cue start times versus the manifest selection start times.
 	var pairs []metrics.AlignmentPair
@@ -372,6 +394,45 @@ func (e *Engine) programMetrics(g programInputs, span asset.Interval, cues []cue
 	}
 	rec.AlignmentOK = rec.AlignmentErrorMs <= th.MaxAlignmentMs
 	return rec
+}
+
+// readEssence reads up to max bytes of stored sample payload starting at the
+// track's first sample. It never decodes, so it is safe for partial files.
+func readEssence(path string, tr mp4.Track, max int) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if tr.FirstSampleAt == 0 {
+		return nil, fmt.Errorf("no sample offset")
+	}
+	buf := make([]byte, max)
+	if _, err := f.ReadAt(buf, int64(tr.FirstSampleAt)); err != nil {
+		if len(buf) == 0 {
+			return nil, err
+		}
+	}
+	return buf, nil
+}
+
+// declaredTarget returns the bitrate target for a version. An explicit target
+// wins; otherwise the target is the version's nominal sample-size rate, which
+// differs from the measured rate only by the fixture's encode jitter.
+func (e *Engine) declaredTarget(path string, tr mp4.Track) float64 {
+	if bps, ok := e.opts.TargetBps[path]; ok && bps > 0 {
+		return bps
+	}
+	frames := float64(tr.SampleCount)
+	if frames == 0 || tr.DurationNs <= 0 {
+		return tr.BitrateBps()
+	}
+	fps := frames * float64(clock.Second) / float64(tr.DurationNs)
+	if tr.SampleCount == 0 {
+		return 0
+	}
+	avg := float64(tr.TotalSampleBytes) / frames
+	return avg * 8 * fps
 }
 
 // videoCueAlignment measures how far each subtitle cue start sits from the

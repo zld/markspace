@@ -64,8 +64,10 @@ type Options struct {
 	// that kind was supplied. A declared-but-absent track is reported missing;
 	// without a requirement, only observed tracks are checked.
 	Required map[string][]Role
-	MaxBytes int64
-	Now      func() int64
+	// TargetBps optionally declares the nominal encode bitrate per input path.
+	TargetBps map[string]float64
+	MaxBytes  int64
+	Now       func() int64
 	// FailStage, when set, injects a failure at the end of that stage.
 	FailStage string
 	// InterruptAtStage simulates a hard interruption just after that stage's

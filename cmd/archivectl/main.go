@@ -75,14 +75,22 @@ func cmdDemo(args []string) int {
 	exit := 0
 	for _, res := range results {
 		renderResult(res)
-		if res.ExitCode > exit {
-			exit = res.ExitCode
+		if res.ExitCode == 3 {
+			exit = 3
 		}
 	}
-	if len(results) > 1 {
+	if *caseName == scenarios.CaseAll {
+		// The demo driver completed every injected case, including the ones
+		// that intentionally exercise damaged input. Per-case exit codes are
+		// printed above; a recovery/rollback failure still fails the demo.
+		if exit != 3 {
+			exit = 0
+		}
 		fmt.Println("--- summary ---")
 		fmt.Printf("cases=%d missing=%d conflicts=%d same_digest_on_rerun=%v\n",
 			len(results), totalMissing(results), totalConflicts(results), allSameDigest(results))
+	} else {
+		exit = results[0].ExitCode
 	}
 	return exit
 }

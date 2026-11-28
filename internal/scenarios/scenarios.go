@@ -44,12 +44,13 @@ var AllCases = []string{
 // Options configures one demo invocation. Rules and Priority are the explicit,
 // operator-declared ordering rules; without them no conflict is resolved.
 type Options struct {
-	WorkDir  string
-	Case     string
-	Now      func() int64
-	Rules    asset.RuleSet
-	Priority []asset.PriorityRule
-	Required map[string][]pipeline.Role
+	WorkDir   string
+	Case      string
+	Now       func() int64
+	Rules     asset.RuleSet
+	Priority  []asset.PriorityRule
+	Required  map[string][]pipeline.Role
+	TargetBps map[string]float64
 }
 
 // Result is one case's observable outcome, rendered by the CLI.
@@ -98,7 +99,8 @@ func (r *Runner) buildCleanFixtures(dir string) (media, srt, vtt, rtpPath string
 	}
 	media = filepath.Join(dir, "episode.mp4")
 	if err = fixture.WriteMP4(media, fixture.VideoSpec{
-		Width: 640, Height: 360, FPS: clock.Rate25, Frames: 50, Timescale: 25000, SampleSize: 400,
+		Width: 640, Height: 360, FPS: clock.Rate25, Frames: 50, Timescale: 25000,
+		SampleSize: 400, SampleJitterPct: 3,
 	}); err != nil {
 		return
 	}
@@ -122,6 +124,14 @@ func (r *Runner) buildCleanFixtures(dir string) (media, srt, vtt, rtpPath string
 	return
 }
 
+// declaredTargets declares the nominal encode bitrate for the standard
+// fixture set, mirroring an operator's encode manifest.
+func declaredTargets(media string) map[string]float64 {
+	return map[string]float64{
+		media: float64(400) * 8 * 25, // 80 kbps target
+	}
+}
+
 // pipelineInputs standardises the four-input program used by every case.
 func pipelineInputs(media, srt, vtt, rtpPath string) []pipeline.Input {
 	return []pipeline.Input{
@@ -129,6 +139,21 @@ func pipelineInputs(media, srt, vtt, rtpPath string) []pipeline.Input {
 		{Path: srt, Role: pipeline.RoleSubtitle, Program: "ep"},
 		{Path: vtt, Role: pipeline.RoleSubtitle, Program: "ep"},
 		{Path: rtpPath, Role: pipeline.RoleRTP, Program: "ep"},
+	}
+}
+
+// withTarget attaches the declared target bitrate for the fixture media.
+func withTarget(media string, extra func(*pipeline.Options)) func(*pipeline.Options) {
+	return func(o *pipeline.Options) {
+		if o.TargetBps == nil {
+			o.TargetBps = map[string]float64{}
+		}
+		for k, v := range declaredTargets(media) {
+			o.TargetBps[k] = v
+		}
+		if extra != nil {
+			extra(o)
+		}
 	}
 }
 
@@ -231,11 +256,11 @@ func (r *Runner) caseClean() (Result, error) {
 		return Result{}, err
 	}
 	inputs := pipelineInputs(media, srt, vtt, rtpPath)
-	first, err := r.run(workDir, "main", inputs, nil)
+	first, err := r.run(workDir, "main", inputs, withTarget(media, nil))
 	if err != nil {
 		return Result{}, err
 	}
-	second, err := r.run(workDir, "main", inputs, nil)
+	second, err := r.run(workDir, "main", inputs, withTarget(media, nil))
 	if err != nil {
 		return Result{}, err
 	}
@@ -258,16 +283,19 @@ func (r *Runner) caseReplace() (Result, error) {
 		return Result{}, err
 	}
 	inputs := pipelineInputs(media, srt, vtt, rtpPath)
-	if _, err := r.run(workDir, "main", inputs, nil); err != nil {
+	if _, err := r.run(workDir, "main", inputs, withTarget(media, nil)); err != nil {
 		return Result{}, err
 	}
-	// Overwrite the same path with different essence bytes.
+	// Overwrite the same path with different essence bytes and redeclare its
+	// encode target accordingly.
 	if err := fixture.WriteMP4(media, fixture.VideoSpec{
-		Width: 640, Height: 360, FPS: clock.Rate25, Frames: 50, Timescale: 25000, SampleSize: 512,
+		Width: 640, Height: 360, FPS: clock.Rate25, Frames: 50, Timescale: 25000,
+		SampleSize: 512, SampleJitterPct: 2,
 	}); err != nil {
 		return Result{}, err
 	}
-	run, err := r.run(workDir, "main", inputs, nil)
+	newTarget := map[string]float64{media: float64(512) * 8 * 25}
+	run, err := r.run(workDir, "main", inputs, func(o *pipeline.Options) { o.TargetBps = newTarget })
 	if err != nil {
 		return Result{}, err
 	}
@@ -289,17 +317,17 @@ func (r *Runner) caseRewrap() (Result, error) {
 		return Result{}, err
 	}
 	inputs := pipelineInputs(media, srt, vtt, rtpPath)
-	if _, err := r.run(workDir, "main", inputs, nil); err != nil {
+	if _, err := r.run(workDir, "main", inputs, withTarget(media, nil)); err != nil {
 		return Result{}, err
 	}
 	// Re-wrap: same essence, mdat before moov.
 	if err := fixture.WriteMP4(media, fixture.VideoSpec{
-		Width: 640, Height: 360, FPS: clock.Rate25, Frames: 50, Timescale: 25000, SampleSize: 400,
-		ReorderMoovAfterMdat: true,
+		Width: 640, Height: 360, FPS: clock.Rate25, Frames: 50, Timescale: 25000,
+		SampleSize: 400, SampleJitterPct: 3, ReorderMoovAfterMdat: true,
 	}); err != nil {
 		return Result{}, err
 	}
-	run, err := r.run(workDir, "main", inputs, nil)
+	run, err := r.run(workDir, "main", inputs, withTarget(media, nil))
 	if err != nil {
 		return Result{}, err
 	}
@@ -320,16 +348,16 @@ func (r *Runner) caseMetadata() (Result, error) {
 		return Result{}, err
 	}
 	inputs := pipelineInputs(media, srt, vtt, rtpPath)
-	if _, err := r.run(workDir, "main", inputs, nil); err != nil {
+	if _, err := r.run(workDir, "main", inputs, withTarget(media, nil)); err != nil {
 		return Result{}, err
 	}
 	if err := fixture.WriteMP4(media, fixture.VideoSpec{
-		Width: 640, Height: 360, FPS: clock.Rate25, Frames: 50, Timescale: 25000, SampleSize: 400,
-		UdtaTag: "title=restored-master",
+		Width: 640, Height: 360, FPS: clock.Rate25, Frames: 50, Timescale: 25000,
+		SampleSize: 400, SampleJitterPct: 3, UdtaTag: "title=restored-master",
 	}); err != nil {
 		return Result{}, err
 	}
-	run, err := r.run(workDir, "main", inputs, nil)
+	run, err := r.run(workDir, "main", inputs, withTarget(media, nil))
 	if err != nil {
 		return Result{}, err
 	}
@@ -354,13 +382,13 @@ func (r *Runner) caseTruncated() (Result, error) {
 		return Result{}, err
 	}
 	if err := fixture.WriteMP4(media, fixture.VideoSpec{
-		Width: 640, Height: 360, FPS: clock.Rate25, Frames: 50, Timescale: 25000, SampleSize: 400,
-		TruncateAt: st.Size() - 3000,
+		Width: 640, Height: 360, FPS: clock.Rate25, Frames: 50, Timescale: 25000,
+		SampleSize: 400, SampleJitterPct: 3, TruncateAt: st.Size() - 3000,
 	}); err != nil {
 		return Result{}, err
 	}
 	inputs := pipelineInputs(media, srt, vtt, rtpPath)
-	run, err := r.run(workDir, "main", inputs, nil)
+	run, err := r.run(workDir, "main", inputs, withTarget(media, nil))
 	if err != nil {
 		return Result{}, err
 	}
@@ -391,7 +419,7 @@ func (r *Runner) caseCueRange() (Result, error) {
 	// The SRT carries the same in-range cues as the VTT, so the two subtitle
 	// versions agree and no artificial conflict is introduced.
 	inputs := pipelineInputs(media, srt, vtt, rtpPath)
-	run, err := r.run(workDir, "main", inputs, nil)
+	run, err := r.run(workDir, "main", inputs, withTarget(media, nil))
 	if err != nil {
 		return Result{}, err
 	}
@@ -411,16 +439,16 @@ func (r *Runner) caseInterrupt() (Result, error) {
 		return Result{}, err
 	}
 	inputs := pipelineInputs(media, srt, vtt, rtpPath)
-	interrupted, err := r.run(workDir, "main", inputs, func(o *pipeline.Options) {
+	interrupted, err := r.run(workDir, "main", inputs, withTarget(media, func(o *pipeline.Options) {
 		o.InterruptAtStage = checkpoint.StageMerge
-	})
+	}))
 	if err != nil {
 		return Result{}, err
 	}
 	if interrupted.ExitCode != pipeline.ExitRecovery {
 		return Result{}, fmt.Errorf("expected interrupted run to exit %d, got %d", pipeline.ExitRecovery, interrupted.ExitCode)
 	}
-	resumed, err := r.run(workDir, "main", inputs, nil)
+	resumed, err := r.run(workDir, "main", inputs, withTarget(media, nil))
 	if err != nil {
 		return Result{}, err
 	}
@@ -441,17 +469,19 @@ func (r *Runner) caseRollback() (Result, error) {
 		return Result{}, err
 	}
 	inputs := pipelineInputs(media, srt, vtt, rtpPath)
-	base, err := r.run(workDir, "main", inputs, nil)
+	base, err := r.run(workDir, "main", inputs, withTarget(media, nil))
 	if err != nil {
 		return Result{}, err
 	}
 	// Change essence so the next run has a different manifest.
 	if err := fixture.WriteMP4(media, fixture.VideoSpec{
-		Width: 640, Height: 360, FPS: clock.Rate25, Frames: 50, Timescale: 25000, SampleSize: 512,
+		Width: 640, Height: 360, FPS: clock.Rate25, Frames: 50, Timescale: 25000,
+		SampleSize: 512, SampleJitterPct: 2,
 	}); err != nil {
 		return Result{}, err
 	}
-	if _, err := r.run(workDir, "main", inputs, nil); err != nil {
+	newTarget := map[string]float64{media: float64(512) * 8 * 25}
+	if _, err := r.run(workDir, "main", inputs, func(o *pipeline.Options) { o.TargetBps = newTarget }); err != nil {
 		return Result{}, err
 	}
 	rb, err := rollbackRun(workDir, r.Now)
