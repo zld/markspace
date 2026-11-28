@@ -85,6 +85,19 @@ func TestVerifyIsByteIdenticalAcrossRuns(t *testing.T) {
 	}
 }
 
+func TestUnrecoverableCaseExitsThree(t *testing.T) {
+	out, code := captureRun(t, "verify", "--case", "unrecoverable", "--workdir", t.TempDir())
+	if code != 3 {
+		t.Fatalf("exit = %d, want 3\n%s", code, out)
+	}
+	if !strings.Contains(out, "first_blocked=") {
+		t.Fatalf("unrecoverable case did not name a blocked node:\n%s", out)
+	}
+	if !strings.Contains(out, "reproduced=true") {
+		t.Fatalf("unrecoverable case did not reproduce the failure")
+	}
+}
+
 func TestUnknownCaseExitsTwo(t *testing.T) {
 	out, code := captureRun(t, "verify", "--case", "nope")
 	if code != 2 {

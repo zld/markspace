@@ -93,7 +93,12 @@ func selectCases(arg string) ([]string, error) {
 			return []string{name}, nil
 		}
 	}
-	return nil, fmt.Errorf("unknown case %q (want normal, damaged, boundary, recover or all)", arg)
+	for _, name := range pipeline.DiagnosticCases {
+		if name == arg {
+			return []string{name}, nil
+		}
+	}
+	return nil, fmt.Errorf("unknown case %q (want normal, damaged, boundary, recover, unrecoverable or all)", arg)
 }
 
 func maxExit(a, b int) int {

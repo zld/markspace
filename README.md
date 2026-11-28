@@ -86,7 +86,9 @@ stable across runs and machines.
 | `3` | Dependency was not recovered, or output verification failed. |
 
 A damaged input that is located correctly is a pass; the case's `passed=true`
-line states which expectation held.
+line states which expectation held. `--case unrecoverable` is a diagnostic
+scenario outside the healthy acceptance set: it keeps a broken source across
+retries, reports the first blocked node, and exits `3`.
 
 ## Compatibility boundary
 

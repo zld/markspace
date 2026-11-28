@@ -14,6 +14,11 @@ import (
 // CaseNames lists the acceptance cases in a stable order.
 var CaseNames = []string{"normal", "damaged", "boundary", "recover"}
 
+// DiagnosticCases are extra scenarios that exercise the dependency and
+// verification failure paths. They are not part of the healthy acceptance set;
+// the CLI exposes them through --case for operators diagnosing exit status 3.
+var DiagnosticCases = []string{"unrecoverable"}
+
 // CaseOutcome is the full result of one named case.
 type CaseOutcome struct {
 	Name   string
@@ -56,6 +61,8 @@ func RunCase(name, workDir string) (*CaseOutcome, error) {
 		return runBoundary(workDir)
 	case "recover":
 		return runRecover(workDir)
+	case "unrecoverable":
+		return runUnrecoverable(workDir)
 	default:
 		return nil, report.New(report.StageManifest, report.ClassManifestInvalid,
 			"unknown case %q", name)
@@ -240,6 +247,62 @@ func runRecover(workDir string) (*CaseOutcome, error) {
 	if !out.Passed {
 		out.Errors++
 		out.NotRecovered = true
+	}
+	return out, nil
+}
+
+// runUnrecoverable keeps the broken source on every attempt. The first blocked
+// node is reported, the retry reproduces the same failure, and the case maps to
+// exit status 3 so the dependency path is observable end to end.
+func runUnrecoverable(workDir string) (*CaseOutcome, error) {
+	dir := caseDir(workDir, "unrecoverable")
+	a, err := WriteFixtures(dir, "cam-a.mp4", fixture.MP4Normal())
+	if err != nil {
+		return nil, err
+	}
+	bad, err := WriteFixtures(dir, "cam-b.mp4", fixture.MP4WithoutTrack(1))
+	if err != nil {
+		return nil, err
+	}
+	manifest := RecoverManifest()
+	manifest.Case = "unrecoverable"
+	ledger := task.NewMemoryLedger()
+	first, err := Execute(Request{
+		Manifest: manifest, Paths: map[string]string{"cam-a": a, "cam-b": bad},
+		OutDir: dir, OutputName: "unrecoverable.out.mp4", Ledger: ledger,
+	})
+	out := &CaseOutcome{Name: "unrecoverable", Result: first, Errors: first.Summary.ErrorCount()}
+	if err == nil {
+		out.Note = "a source missing a declared track was not rejected"
+		return out, nil
+	}
+	blocked, reason := "none", "none"
+	if first.Run != nil && first.Run.FirstBlocked != nil {
+		blocked = first.Run.FirstBlocked.ID
+		reason = first.Run.FirstBlocked.Reason
+	}
+	out.FirstBlocked = blocked
+	out.BlockedReason = reason
+	// Retry with the same broken source: the failure must reproduce rather than
+	// be papered over.
+	second, err2 := Execute(Request{
+		Manifest: manifest, Paths: map[string]string{"cam-a": a, "cam-b": bad},
+		OutDir: dir, OutputName: "unrecoverable.out.mp4", Ledger: ledger,
+	})
+	if err2 == nil {
+		out.Note = "retry unexpectedly succeeded"
+		return out, nil
+	}
+	after := "none"
+	if second.Run != nil && second.Run.FirstBlocked != nil {
+		after = second.Run.FirstBlocked.ID
+	}
+	reproduced := after == blocked
+	out.Note = fmt.Sprintf("first blocked=%s reproduced=%t", blocked, reproduced)
+	// A persistently blocked dependency is not a pass, and maps to status 3.
+	out.NotRecovered = true
+	if !reproduced {
+		out.Errors++
 	}
 	return out, nil
 }
