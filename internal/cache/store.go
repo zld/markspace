@@ -137,8 +137,12 @@ func (s *Store) Put(namespace, key string, e Entry, data []byte) error {
 }
 
 // Get validates a cached artifact against the caller's source and processor.
-// A hit requires matching source path, source hash, processor version and
-// object checksum; anything else is reported as a typed miss.
+//
+// A hit requires a matching source hash, processor version and object
+// checksum. The recorded source path is provenance only: an identical digest
+// is byte-identical content, so the same artifact may legitimately be reused
+// for a second copy at a different path. A same-path replacement changes the
+// hash and is therefore still a SourceMismatch, never a silent hit.
 func (s *Store) Get(key string, source SourceRef) Lookup {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -157,7 +161,7 @@ func (s *Store) Get(key string, source SourceRef) Lookup {
 		return Lookup{Status: ProcessorChange, Entry: &e,
 			Reason: fmt.Sprintf("processor %q != %q", e.Processor, source.Processor)}
 	}
-	if e.SourcePath != source.Path || e.SourceHash != source.Hash {
+	if e.SourceHash != source.Hash {
 		return Lookup{Status: SourceMismatch, Entry: &e,
 			Reason: fmt.Sprintf("source %s@%s != %s@%s", e.SourcePath, short(e.SourceHash), source.Path, short(source.Hash))}
 	}

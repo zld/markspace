@@ -46,9 +46,10 @@ func TestSourceMismatchRejected(t *testing.T) {
 	if got.Status != SourceMismatch {
 		t.Fatalf("status=%s", got.Status)
 	}
+	// Identical content at another path is a legitimate dedupe hit.
 	got = s.Get(key, SourceRef{Path: "b.mp4", Hash: "h1", Processor: "v1"})
-	if got.Status != SourceMismatch {
-		t.Fatalf("path status=%s", got.Status)
+	if got.Status != Hit {
+		t.Fatalf("same-digest path status=%s", got.Status)
 	}
 }
 
