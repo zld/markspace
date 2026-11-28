@@ -62,6 +62,13 @@ type VideoSpec struct {
 	TruncateAt int64
 	// ExtraFreeBytes adds a free box after ftyp to shift offsets.
 	ExtraFreeBytes int
+	// ReorderMoovAfterMdat writes mdat before moov (non-fast-start). The
+	// essence bytes and their order in the file are unchanged; only the
+	// container layout differs.
+	ReorderMoovAfterMdat bool
+	// UdtaTag, when set, adds a udta/meta free-form tag so the metadata
+	// digest changes without touching essence or layout.
+	UdtaTag string
 }
 
 // WriteMP4 writes a valid fast-start MP4 with one video track and returns the
@@ -101,24 +108,8 @@ func WriteMP4(path string, spec VideoSpec) error {
 		}
 	}
 
-	// moov first (fast start). stco offsets are patched after mdat.
-	if err := writeMoov(bw, spec, deltas, duration); err != nil {
-		return err
-	}
-	// mdat
-	mdat, err := bw.Start(mp4lib.BoxTypeMdat())
+	payloadStart, err := writeBody(bw, spec, deltas, duration)
 	if err != nil {
-		return err
-	}
-	payloadStart := int64(mdat.Offset + mdat.HeaderSize)
-	sample := make([]byte, spec.SampleSize)
-	for i := uint32(0); i < spec.Frames; i++ {
-		fillSample(sample, i, spec.SampleSize)
-		if _, err := bw.Write(sample); err != nil {
-			return err
-		}
-	}
-	if err := bw.End(); err != nil {
 		return err
 	}
 
@@ -139,6 +130,88 @@ func WriteMP4(path string, spec VideoSpec) error {
 		}
 	}
 	return nil
+}
+
+// writeMoovWithUdta writes moov, appending an optional udta tag.
+func writeMoovWithUdta(bw *BoxWriter, spec VideoSpec, deltas []uint32, duration uint64) error {
+	if spec.UdtaTag == "" {
+		return writeMoov(bw, spec, deltas, duration)
+	}
+	// Reuse writeMoov's body by writing it, then append udta as a sibling of
+	// trak inside moov. To keep the code simple and the layout explicit we
+	// write a minimal moov wrapper here and delegate the non-udta boxes.
+	if _, err := bw.Start(mp4lib.BoxTypeMoov()); err != nil {
+		return err
+	}
+	if err := writeMoovChildren(bw, spec, deltas, duration); err != nil {
+		return err
+	}
+	if _, err := bw.Start(mp4lib.BoxTypeUdta()); err != nil {
+		return err
+	}
+	if err := writeRawBox(bw, "tags", []byte(spec.UdtaTag)); err != nil {
+		return err
+	}
+	if err := bw.End(); err != nil {
+		return err
+	}
+	return bw.End()
+}
+
+// writeRawBox writes a leaf box with an arbitrary four-character type and a
+// raw payload. It is used for free-form metadata that go-mp4 does not model.
+func writeRawBox(bw *BoxWriter, boxType string, payload []byte) error {
+	if len(boxType) != 4 {
+		return fmt.Errorf("box type %q must be four characters", boxType)
+	}
+	var hdr [8]byte
+	binary.BigEndian.PutUint32(hdr[0:4], uint32(8+len(payload)))
+	copy(hdr[4:8], boxType)
+	if _, err := bw.Write(hdr[:]); err != nil {
+		return err
+	}
+	if _, err := bw.Write(payload); err != nil {
+		return err
+	}
+	return nil
+}
+
+// writeBody emits mdat and moov in the order the spec requests and returns
+// the mdat payload offset used to patch stco.
+func writeBody(bw *BoxWriter, spec VideoSpec, deltas []uint32, duration uint64) (int64, error) {
+	if spec.ReorderMoovAfterMdat {
+		payloadStart, err := writeMdat(bw, spec)
+		if err != nil {
+			return 0, err
+		}
+		if err := writeMoovWithUdta(bw, spec, deltas, duration); err != nil {
+			return 0, err
+		}
+		return payloadStart, nil
+	}
+	if err := writeMoovWithUdta(bw, spec, deltas, duration); err != nil {
+		return 0, err
+	}
+	return writeMdat(bw, spec)
+}
+
+func writeMdat(bw *BoxWriter, spec VideoSpec) (int64, error) {
+	mdat, err := bw.Start(mp4lib.BoxTypeMdat())
+	if err != nil {
+		return 0, err
+	}
+	payloadStart := int64(mdat.Offset + mdat.HeaderSize)
+	sample := make([]byte, spec.SampleSize)
+	for i := uint32(0); i < spec.Frames; i++ {
+		fillSample(sample, i, spec.SampleSize)
+		if _, err := bw.Write(sample); err != nil {
+			return 0, err
+		}
+	}
+	if err := bw.End(); err != nil {
+		return 0, err
+	}
+	return payloadStart, nil
 }
 
 func frameDeltas(spec VideoSpec) ([]uint32, uint64) {
@@ -203,6 +276,14 @@ func writeMoov(bw *BoxWriter, spec VideoSpec, deltas []uint32, duration uint64) 
 	if _, err := bw.Start(mp4lib.BoxTypeMoov()); err != nil {
 		return err
 	}
+	if err := writeMoovChildren(bw, spec, deltas, duration); err != nil {
+		return err
+	}
+	return bw.End()
+}
+
+// writeMoovChildren writes mvhd and trak into the open moov box.
+func writeMoovChildren(bw *BoxWriter, spec VideoSpec, deltas []uint32, duration uint64) error {
 	mvhdDur := duration
 	if spec.DurationOverride != nil {
 		mvhdDur = *spec.DurationOverride
@@ -289,10 +370,7 @@ func writeMoov(bw *BoxWriter, spec VideoSpec, deltas []uint32, duration uint64) 
 	if err := bw.End(); err != nil { // mdia
 		return err
 	}
-	if err := bw.End(); err != nil { // trak
-		return err
-	}
-	return bw.End() // moov
+	return bw.End() // trak
 }
 
 var unitMatrix = [9]int32{0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000}

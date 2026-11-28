@@ -37,8 +37,6 @@ type InputRecord struct {
 	Role     string            `json:"role"`
 	Size     int64             `json:"size"`
 	Fingerpr asset.Fingerprint `json:"fingerprint"`
-	Changed  asset.ChangeSet   `json:"changes"`
-	Reused   bool              `json:"reused"`
 }
 
 // CueRecord is a parsed subtitle cue in the manifest.

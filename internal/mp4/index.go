@@ -302,7 +302,10 @@ func (w *walker) walkRange(start, end uint64, depth int, prefix string, top bool
 		case "stsd":
 			w.readStsd(payloadStart, payloadEnd, prefix)
 		}
-		if metadataRoots[boxType] && depth <= 1 {
+		// Metadata digests include the top-level metadata roots and any udta
+		// nested inside moov/trak. A metadata-only edit leaves essence and
+		// layout untouched but changes this digest.
+		if metadataRoots[boxType] && (depth <= 1 || boxType == "udta") {
 			w.meta = append(w.meta, Range{Start: int64(off), End: int64(off + boxSize)})
 		}
 		if containerTypes[boxType] {
@@ -498,6 +501,10 @@ func (idx *Index) computeDigests(r ReadSeekerAt) error {
 	idx.ContentDigest = content
 	idx.MetadataDigest = meta
 
+	// The container signature is the box-type sequence plus per-track table
+	// shape. Sample byte offsets are excluded so a re-wrap that merely
+	// relocates mdat does not look like a structural change, while a
+	// different chunking, sample count or edit list does.
 	h := sha256.New()
 	writePart(h, "container")
 	for _, t := range idx.topSeq {
@@ -521,6 +528,10 @@ func (idx *Index) computeDigests(r ReadSeekerAt) error {
 
 // hashRanges streams the given ranges through SHA-256. Range boundaries are
 // length-prefixed so different splits cannot collide.
+// hashRanges streams the given ranges through SHA-256. Range lengths are
+// length-prefixed so different splits cannot collide, but byte offsets are
+// deliberately excluded: re-wrapping changes where essence lives, not what
+// the essence is, so content and metadata digests must survive a remux.
 func hashRanges(r io.ReadSeeker, ranges []Range, namespace string) (string, error) {
 	h := sha256.New()
 	writePart(h, namespace)
@@ -528,11 +539,12 @@ func hashRanges(r io.ReadSeeker, ranges []Range, namespace string) (string, erro
 		if rg.End < rg.Start {
 			continue
 		}
-		writePart(h, fmt.Sprintf("%d:%d", rg.Start, rg.End))
+		length := rg.End - rg.Start
+		writePart(h, fmt.Sprintf("%d", length))
 		if _, err := r.Seek(rg.Start, io.SeekStart); err != nil {
 			return "", err
 		}
-		if _, err := io.CopyN(h, r, rg.End-rg.Start); err != nil {
+		if _, err := io.CopyN(h, r, length); err != nil {
 			return "", err
 		}
 	}
