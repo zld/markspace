@@ -176,7 +176,17 @@ func (s *Summary) writeCanonical(w io.Writer) {
 	for _, t := range s.Tracks {
 		fmt.Fprintf(w, "track\x00%d\x00%s\x00%s\x00%d\x00%d\n", t.ID, t.Kind, t.Codec, t.Timescale, t.Samples)
 	}
-	for _, r := range s.Samples {
+	// Samples are ordered by output position, which is already carried in the
+	// row; that makes the canonical form independent of insertion order.
+	samples := append([]SampleRow(nil), s.Samples...)
+	sort.SliceStable(samples, func(i, j int) bool {
+		a, b := samples[i], samples[j]
+		if a.Track != b.Track {
+			return a.Track < b.Track
+		}
+		return a.OutputIndex < b.OutputIndex
+	})
+	for _, r := range samples {
 		fmt.Fprintf(w, "sample\x00%s\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%d\x00%s\n",
 			r.Source, r.Track, r.OutputIndex, r.Sample, r.InputOffset, r.OutputOffset,
 			r.PTSRaw, r.PTSFixed, r.CorrectionTicks, r.OutputTicks, r.ByteDelta, r.SHA256)

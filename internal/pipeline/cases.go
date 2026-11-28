@@ -29,6 +29,11 @@ type CaseOutcome struct {
 	// NotRecovered marks a case whose acceptance failed for a dependency or
 	// output-verification reason, which maps to exit status 3.
 	NotRecovered bool
+	// FirstBlocked and BlockedReason describe the earliest node prevented from
+	// running by an upstream failure in the first attempt. They are stable,
+	// path-free strings.
+	FirstBlocked  string
+	BlockedReason string
 }
 
 // ExitCode maps an outcome to the documented process exit status.
@@ -202,7 +207,8 @@ func runRecover(workDir string) (*CaseOutcome, error) {
 		OutputName: "recover.out.mp4",
 		Ledger:     ledger,
 	})
-	out := &CaseOutcome{Name: "recover", Result: second, Errors: first.Summary.ErrorCount()}
+	out := &CaseOutcome{Name: "recover", Result: second, Errors: first.Summary.ErrorCount(),
+		FirstBlocked: blocked, BlockedReason: reason}
 	if err2 != nil {
 		out.Note = fmt.Sprintf("retry did not recover: first blocked=%s reason=%s", blocked, reason)
 		out.NotRecovered = true

@@ -127,6 +127,9 @@ func printOutcome(w *os.File, o *pipeline.CaseOutcome) {
 			f.Stage, f.Class, f.Source, f.Track, f.Sample, f.OffsetType, f.Offset, f.Message)
 	}
 	fmt.Fprintf(w, "first_error=%s\n", firstError(sum))
+	if o.FirstBlocked != "" {
+		fmt.Fprintf(w, "first_blocked=%s reason=%q\n", o.FirstBlocked, o.BlockedReason)
+	}
 	fmt.Fprintf(w, "note=%s\n", o.Note)
 	fmt.Fprintf(w, "passed=%t\n", o.Passed)
 	fmt.Fprintf(w, "sha256=%s\n", sum.Digest())

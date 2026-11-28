@@ -1,8 +1,6 @@
 package maptrack
 
 import (
-	"sort"
-
 	"mediacross/internal/clock"
 	"mediacross/internal/demux"
 	"mediacross/internal/report"
@@ -216,7 +214,6 @@ func (p *SegmentPlan) newSegment(in PlanInput, cursor *clock.Rational, first *bo
 }
 
 func (p *SegmentPlan) buildTimeline() error {
-	seen := map[string]bool{}
 	for si, seg := range p.Segments {
 		for i := seg.StartIndex; i < seg.EndIndex; i++ {
 			s := seg.Track.Samples[i]
@@ -228,8 +225,6 @@ func (p *SegmentPlan) buildTimeline() error {
 			if err != nil {
 				return report.AsFault(err).WithSource(seg.Source).WithTrack(seg.Track.ID).WithSample(int64(i))
 			}
-			key := seg.Source
-			_ = key
 			p.Timeline = append(p.Timeline, TimelineSample{
 				Segment: si,
 				Source:  seg.Source,
@@ -238,7 +233,6 @@ func (p *SegmentPlan) buildTimeline() error {
 				Sample:  s,
 				TS:      ts,
 			})
-			seen[seg.Source] = true
 		}
 	}
 	if err := p.validateMonotonic(); err != nil {
@@ -267,14 +261,12 @@ func (p *SegmentPlan) validateMonotonic() error {
 	return nil
 }
 
-// BoundaryRows returns the non-trivial corrections as report rows.
+// BoundaryRows documents every applied segment mapping, including the first
+// segment even when its correction is zero: the summary must state every
+// mapping it applied.
 func (p *SegmentPlan) BoundaryRows() []MappingRow {
-	var rows []MappingRow
+	rows := make([]MappingRow, 0, len(p.Segments))
 	for _, seg := range p.Segments {
-		if seg.AppliedTicks == 0 && len(rows) == 0 && !seg.Explicit {
-			// The first segment with no correction is still documented: the
-			// summary must state every mapping it applied.
-		}
 		rows = append(rows, MappingRow{
 			Source:        seg.Source,
 			SourceTrack:   seg.Track.ID,
@@ -297,14 +289,6 @@ func (p *SegmentPlan) Corrections() []MappingRow {
 		}
 	}
 	return rows
-}
-
-// SortSegments orders segments by their first output tick, which is the only
-// stable ordering when inputs are assembled concurrently.
-func (p *SegmentPlan) SortSegments() {
-	sort.SliceStable(p.Segments, func(i, j int) bool {
-		return p.Segments[i].AppliedTicks < p.Segments[j].AppliedTicks
-	})
 }
 
 func findMarker(markers []SwitchMarker, index int) *SwitchMarker {
