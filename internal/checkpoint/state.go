@@ -97,9 +97,26 @@ type Rollback struct {
 type Store struct {
 	dir string
 	now func() int64
-	// FailAfter, when non-zero, makes the next Save fail after writing the
-	// staging file but before the atomic rename. Used for fault injection.
+	// FailAfter, when set, makes every Save fail after writing the staging
+	// file but before the atomic rename. Used for fault injection.
 	FailAfter bool
+	// tearOnce makes exactly the next Save leave only a .tmp file (the
+	// in-memory state is abandoned), simulating a crash mid-write.
+	tearOnce bool
+}
+
+// TearNextSave arranges for the next Save to fail after writing the staging
+// file but before the atomic rename, simulating a power loss during the
+// checkpoint write. Later saves behave normally.
+func (s *Store) TearNextSave() { s.tearOnce = true }
+
+// TearOnDisk deletes the durable checkpoint and leaves a truncated .tmp in its
+// place. This models a crash that lost the previous rename, so recovery must
+// detect the stray file and rebuild rather than trust it.
+func (s *Store) TearOnDisk(runID string) error {
+	path := s.Path(runID)
+	_ = os.Remove(path)
+	return os.WriteFile(path+".tmp", []byte(`{"checksum":"deadbeef","body":{`), 0o644)
 }
 
 // Options configures the store.
@@ -163,8 +180,9 @@ func (s *Store) Save(st *State) error {
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return clock.Wrap(clock.CodeCheckpoint, err)
 	}
-	if s.FailAfter {
+	if s.FailAfter || s.tearOnce {
 		// Simulate power loss: the temp file exists but is never renamed.
+		s.tearOnce = false
 		return clock.New(clock.CodeInterrupted, clock.ErrInterrupted, "injected checkpoint interruption")
 	}
 	if err := os.Rename(tmp, path); err != nil {

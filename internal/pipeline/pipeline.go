@@ -79,9 +79,14 @@ type Options struct {
 	// checkpoint was durably written. The completed checkpoint survives, so a
 	// later run resumes from the following stage.
 	InterruptAtStage string
-	// TearCheckpointWrite makes the next checkpoint save simulate a power
-	// loss: the temp file is written but the atomic rename never happens.
+	// TearCheckpointWrite makes this run's first checkpoint save simulate a
+	// power loss: the temp file is written but the atomic rename never
+	// happens.
 	TearCheckpointWrite bool
+	// TearPreviousCheckpointAt makes the checkpoint save that follows the
+	// named stage simulate a power loss, so the next run finds only a stray
+	// .tmp and must purge it before resuming.
+	TearPreviousCheckpointAt string
 	// SkipCheckpointWrite lets the verify command dry-run without writing.
 	SkipCheckpointWrite bool
 }

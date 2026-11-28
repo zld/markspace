@@ -59,6 +59,23 @@ func (e *Engine) Run() (*Run, error) {
 	}
 
 	for _, st := range stages {
+		if e.opts.TearPreviousCheckpointAt == st.name {
+			// Simulate losing this stage's checkpoint write: the durable copy
+			// is replaced by a truncated .tmp and the process stops. The next
+			// run must purge the stray file and rebuild from scratch.
+			if err := e.ckpt.TearOnDisk(e.opts.RunID); err != nil {
+				return nil, err
+			}
+			e.addClockError("pipeline", clock.New(clock.CodeInterrupted, clock.ErrInterrupted,
+				"injected torn checkpoint after stage "+st.name), false, st.name)
+			run.Errors = e.errors
+			run.ExitCode = ExitRecovery
+			run.Manifest = e.buildManifest(run)
+			run.Manifest.ExitCode = ExitRecovery
+			digest, _ := run.Manifest.Digest()
+			run.Digest = digest
+			return run, nil
+		}
 		fp, ferr := e.stageInputFingerprint(st.name)
 		if ferr != nil {
 			// An input that cannot be hashed is reported and the stage fails.
@@ -143,6 +160,15 @@ func (e *Engine) Run() (*Run, error) {
 	run.Previous = prevDigest
 	e.st.Manifest = digest
 	if e.opts.SkipCheckpointWrite {
+		return run, nil
+	}
+	if e.opts.TearCheckpointWrite {
+		// Lose the final checkpoint write: only a truncated .tmp survives.
+		if err := e.ckpt.TearOnDisk(e.opts.RunID); err != nil {
+			return nil, err
+		}
+		run.ExitCode = ExitRecovery
+		run.Manifest.ExitCode = ExitRecovery
 		return run, nil
 	}
 	if err := e.save(); err != nil {

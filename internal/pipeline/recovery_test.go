@@ -328,3 +328,74 @@ func stagingFiles(t *testing.T, workDir string) []string {
 }
 
 var _ = report.SchemaVersion
+
+func TestTornCheckpointWriteIsPurgedAndRebuilt(t *testing.T) {
+	dir := t.TempDir()
+	video, srt, vtt, rtpPath := writeFixtures(t, dir)
+	opts := baseOptions(dir, video, srt, vtt, rtpPath)
+	opts.TearCheckpointWrite = true
+
+	first, err := runOnce(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ExitCode != ExitRecovery {
+		t.Fatalf("torn checkpoint exit=%d, want %d", first.ExitCode, ExitRecovery)
+	}
+	ckpt := filepath.Join(opts.WorkDir, "checkpoints", opts.RunID+".json")
+	if _, err := os.Stat(ckpt + ".tmp"); err != nil {
+		t.Fatalf("expected a stray .tmp checkpoint: %v", err)
+	}
+	if _, err := os.Stat(ckpt); err == nil {
+		t.Fatal("torn checkpoint must not be visible as durable")
+	}
+
+	clean := opts
+	clean.TearCheckpointWrite = false
+	second, err := runOnce(clean)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ExitCode != ExitOK {
+		t.Fatalf("recovery exit=%d errors=%+v", second.ExitCode, second.Errors)
+	}
+	if second.Recovery.StagingPurged == 0 {
+		t.Fatal("recovery should report purged staging")
+	}
+	if _, err := os.Stat(ckpt + ".tmp"); err == nil {
+		t.Fatal("stray .tmp should be purged")
+	}
+	if files := stagingFiles(t, opts.WorkDir); len(files) != 0 {
+		t.Fatalf("staging left behind: %v", files)
+	}
+}
+
+func TestLostPriorCheckpointRecoversAndRematches(t *testing.T) {
+	dir := t.TempDir()
+	video, srt, vtt, rtpPath := writeFixtures(t, dir)
+	opts := baseOptions(dir, video, srt, vtt, rtpPath)
+	baseline, err := runOnce(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Lose the checkpoint mid-run: only a corrupt .tmp survives.
+	torn := opts
+	torn.TearPreviousCheckpointAt = checkpoint.StageMerge
+	if _, err := runOnce(torn); err != nil {
+		t.Fatal(err)
+	}
+	ckpt := filepath.Join(opts.WorkDir, "checkpoints", opts.RunID+".json")
+	if _, err := os.Stat(ckpt + ".tmp"); err != nil {
+		t.Fatalf("expected stray .tmp: %v", err)
+	}
+	recovered, err := runOnce(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered.ExitCode != ExitOK {
+		t.Fatalf("exit=%d errors=%+v", recovered.ExitCode, recovered.Errors)
+	}
+	if recovered.Digest != baseline.Digest {
+		t.Fatalf("recovered digest %s != baseline %s", recovered.Digest, baseline.Digest)
+	}
+}
