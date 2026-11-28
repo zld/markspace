@@ -87,9 +87,10 @@ func runNormal(workDir string) (*CaseOutcome, error) {
 
 func runDamaged(workDir string) (*CaseOutcome, error) {
 	dir := caseDir(workDir, "damaged")
-	// Cut the mdat so a sample extends past the end of the input. The moov is
-	// intact, so the failure is located at a known sample offset.
-	data := fixture.Truncate(fixture.MP4Normal(), 120)
+	// The container structure is intact but one sample's declared byte range
+	// points past end of file, so the failure is located at that sample's index
+	// and input offset rather than at a box boundary.
+	data := fixture.MP4ChunkPastEOF(0, 2)
 	path, err := WriteFixtures(dir, "cam-a.mp4", data)
 	if err != nil {
 		return nil, err

@@ -438,3 +438,50 @@ func fourcc(s string) [4]byte {
 	copy(out[:], s)
 	return out
 }
+
+// MP4ChunkPastEOF returns the normal fixture with one chunk offset rewritten
+// beyond the end of the file. The container structure stays intact, so the
+// failure is a sample whose declared byte range extends past EOF and is
+// therefore located at that sample's index and offset.
+func MP4ChunkPastEOF(trackIndex, chunkIndex int) []byte {
+	b := buildMP4(normalSpec())
+	// Locate the n-th track's stco by scanning for "stco" occurrences inside the
+	// moov in document order.
+	needle := []byte("stco")
+	pos := 0
+	found := -1
+	seen := 0
+	for {
+		at := bytes.Index(b[pos:], needle)
+		if at < 0 {
+			break
+		}
+		start := pos + at
+		// Only accept a plausible box header: the four bytes before the type
+		// are the size and must place the box inside the file.
+		if start >= 4 {
+			size := binary.BigEndian.Uint32(b[start-4 : start])
+			if size >= 20 && int(start-4)+int(size) <= len(b) && (start-4) < len(b) {
+				if seen == trackIndex {
+					found = start
+					break
+				}
+				seen++
+			}
+		}
+		pos = start + 4
+	}
+	if found < 0 {
+		return b
+	}
+	// Payload layout: 4 size + 4 type + 1 version + 3 flags + 4 count, then
+	// 32-bit offsets.
+	countPos := found + 8 + 4
+	count := int(binary.BigEndian.Uint32(b[countPos:]))
+	if chunkIndex < 0 || chunkIndex >= count {
+		return b
+	}
+	entry := countPos + 4 + 4*chunkIndex
+	binary.BigEndian.PutUint32(b[entry:], uint32(len(b)+4096))
+	return b
+}
