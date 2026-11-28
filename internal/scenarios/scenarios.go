@@ -118,14 +118,15 @@ func (r *Runner) buildCleanFixtures(dir string) (media, srt, vtt, rtpPath string
 		return
 	}
 	srt = filepath.Join(dir, "episode.srt")
-	// Cue boundaries are frame-aligned at 25 fps (multiples of 40 ms) so the
-	// alignment measurement reflects real pipeline error, not fixture drift.
-	srtBody := "1\n00:00:00,520 --> 00:00:01,520\nOpening line\n\n2\n00:00:01,600 --> 00:00:02,000\nClosing line\n"
+	// Cue 1 starts 8 ms off the 25 fps frame grid; cue 2 is grid-aligned.
+	// This keeps the alignment measurement non-trivial while staying far
+	// inside the 20 ms acceptance threshold.
+	srtBody := "1\n00:00:00,528 --> 00:00:01,520\nOpening line\n\n2\n00:00:01,600 --> 00:00:02,000\nClosing line\n"
 	if err = os.WriteFile(srt, []byte(srtBody), 0o644); err != nil {
 		return
 	}
 	vtt = filepath.Join(dir, "episode.vtt")
-	vttBody := "WEBVTT\n\nintro\n00:00.520 --> 00:01.520 align:start position:10%\nOpening line\n\n00:01.600 --> 00:02.000 line:0\nClosing line\n"
+	vttBody := "WEBVTT\n\nintro\n00:00.528 --> 00:01.520 align:start position:10%\nOpening line\n\n00:01.600 --> 00:02.000 line:0\nClosing line\n"
 	if err = os.WriteFile(vtt, []byte(vttBody), 0o644); err != nil {
 		return
 	}
