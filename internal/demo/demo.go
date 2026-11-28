@@ -368,7 +368,7 @@ func jsonArtifact(v any) func(context.Context) ([]byte, error) {
 // than a media defect.
 func isStateError(err error) bool {
 	return errors.Is(err, store.ErrPublishConflict) || errors.Is(err, store.ErrArtifactMismatch) ||
-		errors.Is(err, store.ErrCorruptJournal) || errors.Is(err, store.ErrCorruptJournal)
+		errors.Is(err, store.ErrCorruptJournal)
 }
 
 func exitKind(code int) string {
