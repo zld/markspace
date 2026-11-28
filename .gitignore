@@ -1,0 +1,9 @@
+# Build output
+/mediasync
+*.test
+*.out
+
+# Local work directories created by the demo
+/ms-ok/
+/ms-bad/
+/ms-recover/
