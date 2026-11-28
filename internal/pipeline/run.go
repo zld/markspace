@@ -576,8 +576,19 @@ func (c *caseState) populateSummary() {
 				continue
 			}
 			// PTSFixed is the repaired presentation timestamp in the source's
-			// own tick base, so the original offset stays recoverable;
-			// OutputTicks records the common-scale value the muxer wrote.
+			// own tick base, so the original offset stays recoverable.
+			// OutputTicks is the value written to the file, in the output
+			// track's timescale, so it can be compared to the file directly.
+			writtenTS, err := item.TS.WithOutputScale(first.Timescale)
+			if err != nil {
+				continue
+			}
+			// Express the applied correction in the output track's timescale, so
+			// "converted + correction = written" holds in one unit.
+			corrTicks, err := seg.Offset.RescaleRounded(first.Timescale)
+			if err != nil {
+				corrTicks = 0
+			}
 			sum.Samples = append(sum.Samples, report.SampleRow{
 				Source:          item.Source,
 				Track:           target,
@@ -587,8 +598,8 @@ func (c *caseState) populateSummary() {
 				OutputOffset:    0, // filled by verification when present
 				PTSRaw:          item.Sample.RawPTS,
 				PTSFixed:        item.Sample.PTS,
-				CorrectionTicks: seg.AppliedTicks,
-				OutputTicks:     item.TS.OutTicks(),
+				CorrectionTicks: corrTicks,
+				OutputTicks:     writtenTS.OutTicks(),
 				ByteDelta:       0,
 				SHA256:          digestBytes(buf),
 			})

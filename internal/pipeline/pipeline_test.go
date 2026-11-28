@@ -78,13 +78,18 @@ func TestBoundaryCaseRepairsWrapAndListsCorrections(t *testing.T) {
 		if s.CorrectionTicks != 0 {
 			corrected++
 		}
-		// A wrapped sample's raw 32-bit value differs from its repaired value by
-		// at least one modulus period.
+		// A wrapped sample's raw value sits in the last period, so unwrapping
+		// raises it by at least half a modulus.
 		if s.PTSFixed != s.PTSRaw {
 			repaired++
 			if s.PTSFixed < s.PTSRaw+int64(1)<<31 {
 				t.Fatalf("wrap repair must raise the value by a modulus period: raw=%d fixed=%d", s.PTSRaw, s.PTSFixed)
 			}
+		}
+		// The written value must be the converted typed value plus the recorded
+		// correction, in the same unit.
+		if s.PTSFixed+s.CorrectionTicks != s.OutputTicks {
+			t.Fatalf("provenance does not add up at %+v", s)
 		}
 		if s.OutputTicks <= prevOut {
 			t.Fatalf("timeline is not strictly increasing at %+v", s)

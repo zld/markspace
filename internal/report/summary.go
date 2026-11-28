@@ -36,7 +36,9 @@ type SampleRow struct {
 	// CorrectionTicks is the boundary correction applied to this sample, in
 	// source ticks. It is zero before any source switch.
 	CorrectionTicks int64
-	// OutputTicks is the corrected PTS expressed in the output timescale.
+	// OutputTicks is the value written to the file, in the output track's
+	// timescale. It satisfies OutputTicks = PTSFixed + CorrectionTicks when the
+	// output track shares the source timescale.
 	OutputTicks int64
 	ByteDelta   int64
 	SHA256      string
