@@ -73,9 +73,10 @@ type seqHeader struct {
 // size field; an OBU without one can only extend to the end of the data and is
 // therefore reported instead of guessed.
 func ScanAV1(data []byte, expected int64) ScanResult {
-	res := ScanResult{Codec: CodecAV1, Expected: expected, Faults: fault.Report{Stage: "bitstream"}}
+	res := ScanResult{Codec: CodecAV1, Expected: expected, DamagedFrom: -1, Faults: fault.Report{Stage: "bitstream"}}
 	n := int64(len(data))
 	if expected >= 0 && n < expected {
+		res.DamagedFrom = n
 		res.Faults.Add(fault.Fault{Kind: fault.KindTruncatedSegment,
 			Bytes:  &fault.ByteRange{Start: n, End: expected},
 			Detail: fmt.Sprintf("stream ends %d bytes before the declared length", expected-n)})

@@ -189,17 +189,30 @@ func Check(idx Index, scan bitstream.ScanResult, baseOffset, intervalTolerance i
 		}
 	}
 
-	// Interval deviation: compare each keyframe spacing with the median
-	// spacing of the scan. A deviating entry is reported at its offset.
-	spacings := keyframeSpacings(scanned)
+	// Interval deviation is judged on presentation time, not byte distance:
+	// encoded keyframes legitimately vary in size. The scan does not decode
+	// PTS, so the index's own pts column provides spacings and each outlier
+	// is located at that entry's offset.
+	var spacings []int64
+	var spacingAt []Entry
+	prevPTS := int64(-1)
+	for _, e := range idx.Entries {
+		if prevPTS >= 0 && isKeyframeAt(scan, baseOffset, e.Offset) {
+			spacings = append(spacings, e.PTS-prevPTS)
+			spacingAt = append(spacingAt, e)
+		}
+		if isKeyframeAt(scan, baseOffset, e.Offset) {
+			prevPTS = e.PTS
+		}
+	}
 	if len(spacings) >= 2 {
 		median := medianInt64(spacings)
 		for i, s := range spacings {
 			if absInt64(s-median) > intervalTolerance {
-				off := scanned[i+1].offset
+				e := spacingAt[i]
 				rep.Add(fault.Fault{Kind: fault.KindIndexInterval,
-					Bytes:  &fault.ByteRange{Start: off, End: off + 1},
-					Detail: fmt.Sprintf("keyframe spacing %d deviates from median %d by %d", s, median, absInt64(s-median))})
+					Bytes:  &fault.ByteRange{Start: e.Offset, End: e.Offset + 1},
+					Detail: fmt.Sprintf("keyframe pts spacing %d deviates from median %d by %d", s, median, absInt64(s-median))})
 			}
 		}
 	}
@@ -210,14 +223,6 @@ func Check(idx Index, scan bitstream.ScanResult, baseOffset, intervalTolerance i
 type scannedKey struct {
 	offset int64
 	order  int
-}
-
-func keyframeSpacings(keys []scannedKey) []int64 {
-	out := make([]int64, 0, len(keys))
-	for i := 1; i < len(keys); i++ {
-		out = append(out, keys[i].offset-keys[i-1].offset)
-	}
-	return out
 }
 
 func isUnitStart(scan bitstream.ScanResult, base, offset int64) bool {

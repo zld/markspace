@@ -8,13 +8,23 @@ import (
 
 // ScanResult is the outcome of scanning one raw bitstream.
 type ScanResult struct {
-	Codec     Codec        `json:"codec"`
-	Units     []Unit       `json:"units"`
-	Frames    int          `json:"frames"`
-	Keyframes int          `json:"keyframes"`
-	Scanned   int64        `json:"scanned"`
-	Expected  int64        `json:"expected"`
-	Faults    fault.Report `json:"faults"`
+	Codec     Codec  `json:"codec"`
+	Units     []Unit `json:"units"`
+	Frames    int    `json:"frames"`
+	Keyframes int    `json:"keyframes"`
+	Scanned   int64  `json:"scanned"`
+	Expected  int64  `json:"expected"`
+	// DamagedFrom is the offset where confirmed data ends; units extending
+	// past it are sourced from a truncated region. -1 means the stream is
+	// complete.
+	DamagedFrom int64        `json:"damaged_from"`
+	Faults      fault.Report `json:"faults"`
+}
+
+// InDamagedRegion reports whether the byte at offset lies beyond the last
+// confirmed byte of the stream.
+func (r ScanResult) InDamagedRegion(offset int64) bool {
+	return r.DamagedFrom >= 0 && offset > r.DamagedFrom
 }
 
 // Scan dispatches to the scanner for codec. expected is the size declared by
@@ -173,9 +183,10 @@ func nextStartCode(data []byte, from int) (int, int) {
 }
 
 func scanAnnexB(codec Codec, data []byte, expected int64) ScanResult {
-	res := ScanResult{Codec: codec, Expected: expected, Faults: fault.Report{Stage: "bitstream"}}
+	res := ScanResult{Codec: codec, Expected: expected, DamagedFrom: -1, Faults: fault.Report{Stage: "bitstream"}}
 	n := int64(len(data))
 	if expected >= 0 && n < expected {
+		res.DamagedFrom = n
 		res.Faults.Add(fault.Fault{Kind: fault.KindTruncatedSegment,
 			Bytes:  &fault.ByteRange{Start: n, End: expected},
 			Detail: fmt.Sprintf("stream ends %d bytes before the declared length", expected-n)})
