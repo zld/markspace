@@ -418,3 +418,46 @@ func short(sha string) string {
 	}
 	return sha
 }
+
+// ArtifactState describes one stage's artifact on disk relative to the journal.
+type ArtifactState struct {
+	Exists  bool
+	Matches bool
+	SHA256  string
+	Size    int64
+}
+
+// ArtifactStates inspects the deterministic artifact path for every stage that
+// is either recorded for this task or has a file on disk. It is read-only.
+func (s *Store) ArtifactStates() map[string]ArtifactState {
+	out := map[string]ArtifactState{}
+	for _, e := range s.currentTaskEntries() {
+		p := filepath.Join(s.dir, filepath.FromSlash(e.Artifact))
+		st := ArtifactState{}
+		if sha, size, err := hashFile(p); err == nil {
+			st = ArtifactState{Exists: true, Matches: sha == e.SHA256 && size == e.Size, SHA256: sha, Size: size}
+		}
+		out[e.Stage] = st
+	}
+	// Unrecorded artifacts still count: Publish adopts only files matching the
+	// freshly produced content, so Replay reports them as orphans.
+	entries, err := os.ReadDir(filepath.Join(s.dir, "artifacts"))
+	if err != nil {
+		return out
+	}
+	for _, de := range entries {
+		if de.IsDir() || !strings.HasSuffix(de.Name(), ".bin") {
+			continue
+		}
+		stage := strings.TrimSuffix(de.Name(), ".bin")
+		if _, done := out[stage]; done {
+			continue
+		}
+		st := ArtifactState{}
+		if sha, size, err := hashFile(filepath.Join(s.dir, "artifacts", de.Name())); err == nil {
+			st = ArtifactState{Exists: true, SHA256: sha, Size: size}
+		}
+		out[stage] = st
+	}
+	return out
+}
