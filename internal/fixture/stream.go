@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
 
 	"regress/internal"
@@ -123,17 +122,17 @@ func rtpPacket(ssrc uint32, seq uint16, ts uint32, marker bool, size int) []byte
 	return b
 }
 
-// senderReport builds one RTCP sender report for ssrc anchored at origin.
+// senderReport builds one RTCP sender report for ssrc anchored at origin:
+// version 2, sender report type, six 32-bit words after the common header.
 func senderReport(ssrc uint32, rtpTime uint32, originNanos int64) []byte {
-	sr := &rtcp.SenderReport{
-		SSRC:    ssrc,
-		NTPTime: ing.NanosToNTP(originNanos),
-		RTPTime: rtpTime,
-	}
-	b, err := sr.Marshal()
-	if err != nil {
-		panic(err)
-	}
+	b := make([]byte, 28)
+	b[0] = 0x80        // version 2, no report blocks
+	b[1] = 200         // sender report
+	binary.BigEndian.PutUint16(b[2:], 6)
+	binary.BigEndian.PutUint32(b[4:], ssrc)
+	binary.BigEndian.PutUint64(b[8:], ing.NanosToNTP(originNanos))
+	binary.BigEndian.PutUint32(b[16:], rtpTime)
+	// packet count, octet count remain zero
 	return b
 }
 

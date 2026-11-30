@@ -1,9 +1,18 @@
 package ing
 
 import (
-	"github.com/pion/rtcp"
+	"encoding/binary"
 
 	"regress/internal"
+)
+
+// RTCP packet types handled here. A sender report is the only packet that
+// carries a clock mapping, so other packet types are skipped by length.
+const (
+	rtcpTypeSR   = 200
+	rtcpHeaderLen = 4   // version/count, type, length
+	rtcpSRFixed   = 24  // SSRC + NTP + RTP + packet/octet counts
+	rtcpReportLen = 24  // one reception report block
 )
 
 // NTPEpochUnixSeconds is the number of seconds between the NTP epoch
@@ -28,32 +37,51 @@ type RTCPReport struct {
 	RefTimes []SenderInfo
 }
 
-// ParseRTCP parses raw RTCP bytes into sender reports and reference times.
-// Malformed RTCP is a stable CodeRTCPInvalid error.
+// ParseRTCP walks a compound RTCP datagram and extracts every sender report.
+// It validates each packet's header, length and version; malformed input is a
+// stable CodeRTCPInvalid error. Non-sender packets are skipped by length, so
+// a receiver report or SDES block before the sender report still parses.
 func ParseRTCP(raw []byte, offset int64) (RTCPReport, error) {
 	rep := RTCPReport{Offset: offset}
-	packets, err := rtcp.Unmarshal(raw)
-	if err != nil {
-		return rep, core.Wrap(core.CodeRTCPInvalid, core.PhaseRTCP, err,
-			"parse RTCP at offset %d", offset).WithOffset(offset)
-	}
-	for _, p := range packets {
-		switch v := p.(type) {
-		case *rtcp.SenderReport:
-			rep.Senders = append(rep.Senders, SenderInfo{
-				SSRC: v.SSRC, NTPTime: v.NTPTime, RTPTime: v.RTPTime, Offset: offset,
-			})
-		case *rtcp.CompoundPacket:
-			for _, inner := range *v {
-				if sr, ok := inner.(*rtcp.SenderReport); ok {
-					rep.Senders = append(rep.Senders, SenderInfo{
-						SSRC: sr.SSRC, NTPTime: sr.NTPTime, RTPTime: sr.RTPTime, Offset: offset,
-					})
-				}
-			}
-		default:
-			// Non-sender packets carry no clock mapping; ignore them.
+	pos := 0
+	for pos < len(raw) {
+		if len(raw)-pos < rtcpHeaderLen {
+			return rep, core.NewError(core.CodeRTCPInvalid, core.PhaseRTCP,
+				"RTCP at offset %d has a truncated packet header", offset).WithOffset(offset)
 		}
+		version := raw[pos] >> 6
+		if version != 2 {
+			return rep, core.NewError(core.CodeRTCPInvalid, core.PhaseRTCP,
+				"RTCP at offset %d has packet version %d, want 2", offset, version).WithOffset(offset)
+		}
+		count := int(raw[pos] & 0x1f)
+		ptype := raw[pos+1]
+		lengthWords := int(binary.BigEndian.Uint16(raw[pos+2:]))
+		packetLen := (lengthWords + 1) * 4
+		if packetLen < rtcpHeaderLen || packetLen > len(raw)-pos {
+			return rep, core.NewError(core.CodeRTCPInvalid, core.PhaseRTCP,
+				"RTCP packet type %d at offset %d declares %d bytes, %d remain",
+				ptype, offset+int64(pos), packetLen, len(raw)-pos).WithOffset(offset)
+		}
+		if ptype == rtcpTypeSR {
+			body := raw[pos+rtcpHeaderLen : pos+packetLen]
+			if len(body) < rtcpSRFixed {
+				return rep, core.NewError(core.CodeRTCPInvalid, core.PhaseRTCP,
+					"RTCP sender report at offset %d is too short", offset+int64(pos)).WithOffset(offset)
+			}
+			rep.Senders = append(rep.Senders, SenderInfo{
+				SSRC:    binary.BigEndian.Uint32(body[0:4]),
+				NTPTime: binary.BigEndian.Uint64(body[4:12]),
+				RTPTime: binary.BigEndian.Uint32(body[12:16]),
+				Offset:  offset,
+			})
+			if rtcpSRFixed+count*rtcpReportLen > len(body) {
+				return rep, core.NewError(core.CodeRTCPInvalid, core.PhaseRTCP,
+					"RTCP sender report at offset %d declares %d report blocks, too few bytes",
+					offset+int64(pos), count).WithOffset(offset)
+			}
+		}
+		pos += packetLen
 	}
 	if len(rep.Senders) == 0 && len(rep.RefTimes) == 0 {
 		return rep, core.NewError(core.CodeRTCPUnassociated, core.PhaseRTCP,

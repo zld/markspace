@@ -1,9 +1,8 @@
 package ing
 
 import (
+	"encoding/binary"
 	"testing"
-
-	"github.com/pion/rtcp"
 
 	"regress/internal"
 )
@@ -79,11 +78,13 @@ func TestCalibrateRejectsBadRateAndZeroNTP(t *testing.T) {
 
 func TestParseRTCP(t *testing.T) {
 	origin := NanosToNTP(1_700_000_000_000_000_000)
-	sr := &rtcp.SenderReport{SSRC: 9, NTPTime: origin, RTPTime: 1234}
-	raw, err := sr.Marshal()
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := make([]byte, 28)
+	raw[0] = 0x80
+	raw[1] = 200
+	binary.BigEndian.PutUint16(raw[2:], 6)
+	binary.BigEndian.PutUint32(raw[4:], 9)
+	binary.BigEndian.PutUint64(raw[8:], origin)
+	binary.BigEndian.PutUint32(raw[16:], 1234)
 	rep, err := ParseRTCP(raw, 512)
 	if err != nil {
 		t.Fatal(err)
@@ -109,5 +110,58 @@ func TestUnwrap32(t *testing.T) {
 	}
 	if got := Unwrap32(0xffffffe0, 0x100000010); got != 0xffffffe0 {
 		t.Fatalf("unwrap prev = 0x%x", got)
+	}
+}
+
+func buildSR(ssrc uint32, ntp uint64, rtpTime uint32) []byte {
+	b := make([]byte, 28)
+	b[0] = 0x80
+	b[1] = 200
+	binary.BigEndian.PutUint16(b[2:], 6)
+	binary.BigEndian.PutUint32(b[4:], ssrc)
+	binary.BigEndian.PutUint64(b[8:], ntp)
+	binary.BigEndian.PutUint32(b[16:], rtpTime)
+	return b
+}
+
+func buildReceiverReport() []byte {
+	b := make([]byte, 8)
+	b[0] = 0x80
+	b[1] = 201 // receiver report
+	binary.BigEndian.PutUint16(b[2:], 1)
+	return b
+}
+
+func TestParseRTCPCompoundSkipsNonSender(t *testing.T) {
+	ntp := NanosToNTP(1_700_000_000_000_000_000)
+	raw := append(buildReceiverReport(), buildSR(11, ntp, 500)...)
+	rep, err := ParseRTCP(raw, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Senders) != 1 || rep.Senders[0].SSRC != 11 || rep.Senders[0].RTPTime != 500 {
+		t.Fatalf("senders = %+v", rep.Senders)
+	}
+}
+
+func TestParseRTCPMalformed(t *testing.T) {
+	cases := map[string][]byte{
+		"truncated header":  {0x80, 0xc8},
+		"bad version":       {0x40, 0xc8, 0, 1},
+		"length overruns":   {0x80, 0xc8, 0, 99},
+		"length too short":  {0x80, 0xc8, 0, 0},
+		"sr too short":      {0x80, 0xc8, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0},
+		"declares reports":  {0x81, 0xc8, 0, 6, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+	}
+	for name, raw := range cases {
+		if _, err := ParseRTCP(raw, 0); core.CodeOf(err) != core.CodeRTCPInvalid {
+			t.Errorf("%s: code = %q, want %q", name, core.CodeOf(err), core.CodeRTCPInvalid)
+		}
+	}
+}
+
+func TestParseRTCPWithoutSenderIsUnassociated(t *testing.T) {
+	if _, err := ParseRTCP(buildReceiverReport(), 0); core.CodeOf(err) != core.CodeRTCPUnassociated {
+		t.Fatalf("code = %q, want %q", core.CodeOf(err), core.CodeRTCPUnassociated)
 	}
 }
