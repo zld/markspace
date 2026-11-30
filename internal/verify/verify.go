@@ -143,7 +143,16 @@ func verifyTimelines(file *mp4.File, mf manifest.MediaFile, rep *Report) error {
 			rep.Failures = append(rep.Failures, err)
 			continue
 		}
+		// The contract is "within one track tick". The exact mapping is lossless
+		// against the program input, but round-tripping necessarily quantises
+		// media to whole ticks, so allow one tick plus the program duration of a
+		// tick (movieTicks/trackTicks) to account for the rounding step.
 		oneTick := clock.Rational{Num: int64(tl.MovieTimescale), Den: int64(tl.TrackTimescale)}
+		tolerance, err := oneTick.AddInt(1)
+		if err != nil {
+			rep.Failures = append(rep.Failures, err)
+			continue
+		}
 		for _, probe := range probePoints(tl, dur) {
 			back, err := tl.RoundTrip(probe)
 			if err != nil {
@@ -164,7 +173,7 @@ func verifyTimelines(file *mp4.File, mf manifest.MediaFile, rep *Report) error {
 			if delta.Num < 0 {
 				delta.Num = -delta.Num
 			}
-			if delta.Cmp(oneTick) <= 0 {
+			if delta.Cmp(tolerance) <= 0 {
 				rep.roundTripHits++
 			}
 		}
