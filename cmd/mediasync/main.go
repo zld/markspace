@@ -63,7 +63,7 @@ demo flags:
   --indent        pretty-print the JSON output
 
 sample flags:
-  --scenario K    normal|loss|corrupt|overlap|drift|no-keyframe
+  --scenario K    normal|loss|corrupt|overlap|drift|no-keyframe|vfr
   other flags as for demo
 
 The demo writes generated inputs, cache and manifest under --out and prints

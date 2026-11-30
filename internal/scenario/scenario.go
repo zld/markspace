@@ -31,11 +31,13 @@ const (
 	KindDrift Kind = "drift"
 	// KindNoKeyframe is a sample whose renditions share no keyframe.
 	KindNoKeyframe Kind = "no-keyframe"
+	// KindVFR is a sample with a variable frame cadence.
+	KindVFR Kind = "vfr"
 )
 
 // AllKinds lists every individually selectable sample, in reporting order.
 func AllKinds() []Kind {
-	return []Kind{KindNormal, KindLoss, KindCorrupt, KindOverlap, KindDrift, KindNoKeyframe}
+	return []Kind{KindNormal, KindLoss, KindCorrupt, KindOverlap, KindDrift, KindNoKeyframe, KindVFR}
 }
 
 // Options configures a demo run.
@@ -227,6 +229,8 @@ func runOnce(kind Kind, opts Options) (*Result, error) {
 		err = r.normal(0, 0)
 	case KindDrift:
 		err = r.normal(driftShift, driftScale)
+	case KindVFR:
+		err = r.normalMedia(0, 0, true)
 	case KindNoKeyframe:
 		err = r.noKeyframe()
 	case KindLoss:

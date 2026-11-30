@@ -83,6 +83,16 @@ func videoSpec(id uint32, keyEvery int) fixture.TrackSpec {
 	}
 }
 
+// vfrVideoSpec builds a 20-second video track with a mixed frame cadence so
+// the scanner derives timing from the real per-sample durations.
+func vfrVideoSpec(id uint32, keyEvery, offset int) fixture.TrackSpec {
+	return fixture.TrackSpec{
+		ID: id, Kind: "video", Timescale: 90000, FrameDur: 3000,
+		Frames: videoFrames, KeyEvery: keyEvery, KeyOffset: offset,
+		SampleSize: 256, Width: 320, Height: 180,
+	}
+}
+
 // audioSpec builds a 20-second audio track spec (48 kHz, 1024-sample frames).
 func audioSpec(id uint32) fixture.TrackSpec {
 	return fixture.TrackSpec{
@@ -94,13 +104,25 @@ func audioSpec(id uint32) fixture.TrackSpec {
 // normal builds, scans and aligns a two-video, one-audio sample and commits a
 // manifest. shift/scale drive a synthetic drift on rendition 1's timeline.
 func (r *run) normal(shift, scale int64) error {
-	specs := []fixture.TrackSpec{videoSpec(1, 30), videoSpec(2, 30), audioSpec(3)}
+	return r.normalMedia(shift, scale, false)
+}
+
+// normalMedia builds the multi-rendition sample. vfr selects a variable frame
+// cadence for both video renditions while keeping their keyframe grid shared.
+func (r *run) normalMedia(shift, scale int64, vfr bool) error {
+	var v1, v2 fixture.TrackSpec
+	if vfr {
+		v1, v2 = vfrVideoSpec(1, 30, 0), vfrVideoSpec(2, 30, 0)
+	} else {
+		v1, v2 = videoSpec(1, 30), videoSpec(2, 30)
+	}
+	specs := []fixture.TrackSpec{v1, v2, audioSpec(3)}
 	var sources []manifest.Source
 	tracks := make([]*mp4.Track, 0, len(specs))
 	for i, spec := range specs {
 		data, err := fixture.GenerateMP4(fixture.MP4Options{
 			Tracks: []fixture.TrackSpec{spec}, Seed: r.opts.Seed + int64(i),
-			StartWithMoov: true,
+			StartWithMoov: true, VFR: vfr && spec.Kind == "video",
 		})
 		if err != nil {
 			return r.fail(err)

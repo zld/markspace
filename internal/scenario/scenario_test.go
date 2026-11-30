@@ -1,6 +1,7 @@
 package scenario
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -8,6 +9,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"mediasync/internal/clock"
+	"mediasync/internal/fixture"
+	"mediasync/internal/mp4"
 	"mediasync/internal/mserr"
 )
 
@@ -303,5 +307,40 @@ func TestFixturesCommand(t *testing.T) {
 	// The loss copy must be smaller than the recovered copy.
 	if sum.Sizes["loss-rtp"] >= sum.Sizes["loss-recovered-rtp"] {
 		t.Fatalf("loss copy should be smaller than recovered copy")
+	}
+}
+
+func TestScenarioVFR(t *testing.T) {
+	res, err := Run(KindVFR, Options{Seed: 3, OutDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("vfr: %v", err)
+	}
+	if res.Segments == 0 || res.SyncErrorTic > 1 {
+		t.Fatalf("res=%+v", res)
+	}
+}
+
+func TestVFRDurationsAreNotConstant(t *testing.T) {
+	// Generate a VFR MP4 and confirm the scanner sees at least two distinct
+	// per-sample durations, so the VFR scenario is not silently CFR.
+	data, err := fixture.GenerateMP4(fixture.MP4Options{
+		Tracks:        []fixture.TrackSpec{vfrVideoSpec(1, 30, 0)},
+		Seed:          9,
+		VFR:           true,
+		StartWithMoov: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tl, err := mp4.Scan(bytes.NewReader(data), clock.Canonical, mp4.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[int64]bool{}
+	for _, s := range tl.Tracks[0].Samples {
+		seen[s.Duration] = true
+	}
+	if len(seen) < 2 {
+		t.Fatalf("VFR durations are constant: %v", seen)
 	}
 }
