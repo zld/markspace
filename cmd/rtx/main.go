@@ -211,6 +211,8 @@ func cmdRun(args []string) int {
 		return ExitOK
 	}
 
+	// An existing verified directory for a different parameter set stays put:
+	// artifacts are namespaced by content and the index is keyed by params.
 	start := time.Now()
 	res, err := worker.Run(ctx, assetDir, asset, params)
 	if err != nil {
