@@ -345,8 +345,33 @@ func fitConstraints(cfg *Config, m *manifest.Manifest) error {
 		videoWeight = 1
 	}
 
+	// Resolve the budget and quality floor the same way as the bitrate
+	// ceiling: an explicit CLI value wins, then the manifest's own bound.
+	// Nothing is left silently unchecked.
 	budgetMs := cfg.Metrics.BudgetMs
+	budgetSource := "cli"
+	if budgetMs <= 0 && m.BudgetMs > 0 {
+		budgetMs = m.BudgetMs
+		budgetSource = "manifest"
+	}
 	qualityFloor := cfg.Metrics.QualityFloor
+	qualitySource := "cli"
+	if qualityFloor <= 0 && m.QualityFloor > 0 {
+		qualityFloor = m.QualityFloor
+		qualitySource = "manifest"
+	}
+	if budgetMs > 0 && budgetSource == "manifest" {
+		cfg.Constraints = append(cfg.Constraints, Constraint{
+			Name: "budget_ms", Bound: fmt.Sprintf("%d", budgetMs), Source: budgetSource,
+			Detail: "manifest budget used because the CLI did not set one",
+		})
+	}
+	if qualitySource == "manifest" {
+		cfg.Constraints = append(cfg.Constraints, Constraint{
+			Name: "quality_floor", Bound: fmt.Sprintf("%.3f", qualityFloor), Source: qualitySource,
+			Detail: "manifest quality floor used because the CLI did not set one",
+		})
+	}
 	var unmet []string
 
 	for i := range cfg.Tracks {

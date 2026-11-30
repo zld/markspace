@@ -234,3 +234,33 @@ func TestPlanIsDeterministic(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanHonoursManifestBudgetAndQuality(t *testing.T) {
+	m := baseManifest()
+	m.BudgetMs = 1 // impossible for any real encode
+	if _, err := Plan(m, nil, Metrics{QualityFloor: 0}); err == nil {
+		t.Fatal("manifest budget must be enforced when the CLI sets none")
+	} else if !errors.Is(err, ErrUnsatisfiable) {
+		t.Fatalf("error = %v", err)
+	}
+	m.BudgetMs = 0
+	m.QualityFloor = 0.99
+	cfg, err := Plan(m, nil, Metrics{QualityFloor: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tp := range cfg.Tracks {
+		if tp.Kind == "video" && tp.EstimatedQuality < 0.99 {
+			t.Errorf("manifest quality floor not honoured: %.3f", tp.EstimatedQuality)
+		}
+	}
+	found := false
+	for _, c := range cfg.Constraints {
+		if c.Name == "quality_floor" && c.Source == "manifest" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("manifest quality source not recorded: %+v", cfg.Constraints)
+	}
+}

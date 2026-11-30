@@ -166,7 +166,10 @@ func verifyManifest(path string, metrics plan.Metrics) (bool, error) {
 	}
 	for _, s := range rep.Segments {
 		status := "ok"
-		if !s.Match {
+		switch {
+		case s.Err != nil:
+			status = "error"
+		case !s.Match:
 			status = "mismatch"
 		}
 		fmt.Printf("segment track=%d name=%s status=%s\n", s.TrackID, s.Name, status)
@@ -186,6 +189,14 @@ func verifyManifest(path string, metrics plan.Metrics) (bool, error) {
 	}
 	if rep.FailingFiles > 0 {
 		corrupt = true
+	}
+	// A recomputed digest that disagrees with the manifest, or a segment
+	// that could not be read, is corruption even when no other failure was
+	// recorded.
+	for _, s := range rep.Segments {
+		if s.Err != nil || !s.Match {
+			corrupt = true
+		}
 	}
 	return corrupt, nil
 }
