@@ -32,9 +32,9 @@ func generateInputs(dir, corrupt string) ([]string, error) {
 	mxfPath := filepath.Join(dir, "inputs", "clip.mxf")
 	err = ingest.WriteMXF(mxfPath, ingest.MXFSpec{
 		Video: []ingest.MXFVideoSpec{{
-			TrackID: 11, Timescale: 25, Width: 320, Height: 180,
+			TrackID: 11, Timescale: 2997, Width: 320, Height: 180,
 			Rotation: 0, Crop: ingest.Crop{Top: 1, Left: 1, Bottom: 1, Right: 1},
-			Color: "bt709", Delta: 1, Count: 12,
+			Color: "bt709", Delta: 100, Count: 12,
 		}},
 		Audio: []ingest.MXFAudioSpec{
 			{TrackID: 12, SampleRate: 44100, Layout: "5.1"},

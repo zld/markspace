@@ -200,17 +200,28 @@ func finalizeRun(cfg Config, state *recovery.State, comp *timeline.Composition, 
 	return 0
 }
 
-// parseOne parses one generated input by extension.
+// parseOne parses one generated input by extension. Track file references
+// are stored relative to the output directory so manifests stay
+// location-independent and reproducible.
 func parseOne(dir, rel string) (*ingest.File, error) {
 	path := filepath.Join(dir, rel)
+	var f *ingest.File
+	var err error
 	switch filepath.Ext(rel) {
 	case ".mp4":
-		return ingest.ParseMP4(path)
+		f, err = ingest.ParseMP4(path)
 	case ".mxf":
-		return ingest.ParseMXF(path)
+		f, err = ingest.ParseMXF(path)
 	default:
 		return nil, fmt.Errorf("unknown input type %s", rel)
 	}
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range f.Tracks {
+		t.File = rel
+	}
+	return f, nil
 }
 
 // encodeSegmentPayload serializes frame metas: seq(4) tick(8) track(4) hash(32).
