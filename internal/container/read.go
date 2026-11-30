@@ -127,6 +127,7 @@ type parser struct {
 	majorBrand string
 	moofOffset uint64
 	tracks     []*trackState
+	frags      []*fragment
 	warnings   []string
 }
 
@@ -137,6 +138,9 @@ type trackState struct {
 	mdhdDur   uint64
 	defaults  [4]uint32 // description index, duration, size, flags
 
+	// fragments holds the moof fragments attributed to this track.
+	fragments []*fragment
+
 	// Static (non-fragmented) tables.
 	entries   []mp4.SttsEntry
 	ctts      []mp4.CttsEntry
@@ -146,10 +150,6 @@ type trackState struct {
 	stsc      []mp4.StscEntry
 	syncIndex map[uint32]bool
 	hasSync   bool
-
-	// Fragment state.
-	fragments []*fragment
-	current   *fragment
 }
 
 type fragment struct {
@@ -195,11 +195,7 @@ func (p *parser) walk() error {
 				}
 			}
 			if h.BoxInfo.Type == mp4.BoxTypeTraf() {
-				if t := p.lastTrack(); t != nil {
-					frag := &fragment{moofOffset: p.moofOffset}
-					t.fragments = append(t.fragments, frag)
-					t.current = frag
-				}
+				p.frags = append(p.frags, &fragment{moofOffset: p.moofOffset})
 			}
 			if h.BoxInfo.Type == mp4.BoxTypeMoof() {
 				p.moofOffset = h.BoxInfo.Offset
@@ -372,10 +368,10 @@ func (p *parser) lastTrack() *trackState {
 }
 
 func (p *parser) currentFrag() *fragment {
-	if t := p.lastTrack(); t != nil {
-		return t.current
+	if len(p.frags) == 0 {
+		return nil
 	}
-	return nil
+	return p.frags[len(p.frags)-1]
 }
 
 func (p *parser) applyTfhd(tfhd *mp4.Tfhd) {
@@ -430,6 +426,7 @@ func (p *parser) finish() (*Asset, error) {
 		if ts.id == 0 {
 			ts.id = uint32(i + 1)
 		}
+		ts.fragments = p.fragmentsFor(ts.id)
 		tr := Track{TrackID: ts.id, Timescale: ts.timescale, Handler: string(ts.handler[:]),
 			IsVideo: ts.handler == [4]byte{'v', 'i', 'd', 'e'}, Fragmented: len(ts.fragments) > 0}
 		samples, err := p.mapSamples(ts)
@@ -442,6 +439,22 @@ func (p *parser) finish() (*Asset, error) {
 		a.Tracks = append(a.Tracks, tr)
 	}
 	return a, nil
+}
+
+// fragmentsFor selects the moof fragments that belong to track id. A traf
+// names its track in tfhd; a fragment without one is attributed to the only
+// track, which is unambiguous for single-track media.
+func (p *parser) fragmentsFor(id uint32) []*fragment {
+	var out []*fragment
+	for _, f := range p.frags {
+		switch {
+		case f.trackID == id:
+			out = append(out, f)
+		case f.trackID == 0 && len(p.tracks) == 1:
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func (p *parser) mapSamples(ts *trackState) ([]SampleMap, error) {

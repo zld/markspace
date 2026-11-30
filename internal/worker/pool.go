@@ -12,6 +12,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -101,14 +102,26 @@ func Run(ctx context.Context, dir string, asset *container.Asset, params planner
 	if concurrency <= 0 {
 		concurrency = 1
 	}
+	created := false
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		created = true
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
+	}
+	// On failure, remove the directory only if we created it and it is still
+	// empty; a pre-existing directory may hold other assets' results.
+	cleanupDir := func() {
+		if created {
+			os.Remove(dir)
+		}
 	}
 
 	jobs := make([]Job, 0, len(asset.Tracks))
 	for _, tr := range asset.Tracks {
 		tl, err := timelineFor(tr)
 		if err != nil {
+			cleanupDir()
 			return nil, err
 		}
 		jobs = append(jobs, Job{Track: tr, Timeline: tl, Params: params})
@@ -152,6 +165,7 @@ func Run(ctx context.Context, dir string, asset *container.Asset, params planner
 					os.Remove(rr.tmp)
 				}
 			}
+			cleanupDir()
 			return nil, r.err
 		}
 	}
@@ -159,17 +173,24 @@ func Run(ctx context.Context, dir string, asset *container.Asset, params planner
 		for _, rr := range results {
 			os.Remove(rr.tmp)
 		}
+		cleanupDir()
 		return nil, err
 	}
 
 	// Commit: rename every temp trace, then the metadata file last so the
 	// directory only looks complete once all traces exist.
 	res := &Result{Dir: dir}
+	var committed []string
 	for _, r := range results {
 		final := filepath.Join(dir, TraceFileName(r.meta.TrackID))
 		if err := os.Rename(r.tmp, final); err != nil {
+			for _, c := range committed {
+				os.Remove(c)
+			}
+			cleanupDir()
 			return nil, err
 		}
+		committed = append(committed, final)
 		dig, err := digestFile(final)
 		if err != nil {
 			return nil, err
@@ -188,6 +209,10 @@ func Run(ctx context.Context, dir string, asset *container.Asset, params planner
 	}
 	if err := os.Rename(tmpMeta, metaPath); err != nil {
 		os.Remove(tmpMeta)
+		for _, c := range committed {
+			os.Remove(c)
+		}
+		cleanupDir()
 		return nil, err
 	}
 	dig, err := digestFile(metaPath)
