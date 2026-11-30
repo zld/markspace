@@ -52,14 +52,18 @@ type mp4Parser struct {
 }
 
 // walk visits every box in data[start:end], recursing into containers.
+// Path segments carry the per-parent occurrence index: "mp4.moov[0].trak[1]".
 func (p *mp4Parser) walk(start, end int64, path string) error {
 	off := start
+	seen := map[string]int{}
 	for off < end {
 		b, err := p.header(off, end, path)
 		if err != nil {
 			return err
 		}
-		if err := p.visit(b, path); err != nil {
+		idx := seen[b.typ]
+		seen[b.typ]++
+		if err := p.visit(b, fmt.Sprintf("%s.%s[%d]", path, b.typ, idx)); err != nil {
 			return err
 		}
 		off += b.size
@@ -98,8 +102,8 @@ func (p *mp4Parser) header(off, end int64, path string) (mp4Box, error) {
 }
 
 // visit handles one box: recurse into containers, decode known leaves.
-func (p *mp4Parser) visit(b mp4Box, path string) error {
-	child := path + "." + b.typ
+// child is the box's full indexed path, e.g. "mp4.moov[0].trak[0].tkhd[0]".
+func (p *mp4Parser) visit(b mp4Box, child string) error {
 	if mp4Containers[b.typ] {
 		return p.walk(b.off+b.hdr, b.off+b.size, child)
 	}
@@ -110,7 +114,7 @@ func (p *mp4Parser) visit(b mp4Box, path string) error {
 		if err := unmarshalBox(payload, &tk, child); err != nil {
 			return err
 		}
-		t := p.track(path)
+		t := p.track(child)
 		t.TrackID = tk.TrackID
 		t.Width = tk.Width >> 16
 		t.Height = tk.Height >> 16
@@ -120,13 +124,13 @@ func (p *mp4Parser) visit(b mp4Box, path string) error {
 		if err := unmarshalBox(payload, &md, child); err != nil {
 			return err
 		}
-		p.track(path).Timescale = md.Timescale
+		p.track(child).Timescale = md.Timescale
 	case "hdlr":
 		var hd mp4.Hdlr
 		if err := unmarshalBox(payload, &hd, child); err != nil {
 			return err
 		}
-		t := p.track(path)
+		t := p.track(child)
 		switch string(hd.HandlerType[:]) {
 		case "vide":
 			t.Kind = KindVideo
@@ -138,7 +142,7 @@ func (p *mp4Parser) visit(b mp4Box, path string) error {
 		if err := unmarshalBox(payload, &st, child); err != nil {
 			return err
 		}
-		t := p.track(path)
+		t := p.track(child)
 		for _, e := range st.Entries {
 			t.Timing = append(t.Timing, SampleTiming{Delta: e.SampleDelta, Count: e.SampleCount})
 		}
@@ -149,13 +153,13 @@ func (p *mp4Parser) visit(b mp4Box, path string) error {
 		if err := unmarshalBox(payload, &co, child); err != nil {
 			return err
 		}
-		p.track(path).AddColor(Field[string]{Value: nclxName(co), Source: child})
+		p.track(child).AddColor(Field[string]{Value: nclxName(co), Source: child})
 	case "crop":
 		var cr CropBox
 		if err := unmarshalBox(payload, &cr, child); err != nil {
 			return err
 		}
-		p.track(path).Crop = &Field[Crop]{
+		p.track(child).Crop = &Field[Crop]{
 			Value:  Crop{Top: cr.Top, Left: cr.Left, Bottom: cr.Bottom, Right: cr.Right},
 			Source: child,
 		}
@@ -164,13 +168,13 @@ func (p *mp4Parser) visit(b mp4Box, path string) error {
 		if err := unmarshalBox(payload, &cx, child); err != nil {
 			return err
 		}
-		p.track(path).AddColor(Field[string]{Value: klvString(cx.Color[:]), Source: child})
+		p.track(child).AddColor(Field[string]{Value: klvString(cx.Color[:]), Source: child})
 	case "layt":
 		var la LaytBox
 		if err := unmarshalBox(payload, &la, child); err != nil {
 			return err
 		}
-		p.track(path).Layout = &Field[string]{Value: klvString(la.Layout[:]), Source: child}
+		p.track(child).Layout = &Field[string]{Value: klvString(la.Layout[:]), Source: child}
 	}
 	return nil
 }
@@ -206,25 +210,26 @@ func (p *mp4Parser) stsd(b mp4Box, payload []byte, path string) error {
 			return err
 		}
 		estart := e.off + e.hdr
+		epath := fmt.Sprintf("%s.%s[0]", path, e.typ)
 		switch e.typ {
 		case "avc1":
 			if e.size-e.hdr < 78 {
-				return model.New(model.CodeTruncated, path+".avc1", e.off, "truncated visual sample entry")
+				return model.New(model.CodeTruncated, epath, e.off, "truncated visual sample entry")
 			}
 			t := p.track(path)
 			t.Width = uint32(binary.BigEndian.Uint16(p.data[estart+24 : estart+26]))
 			t.Height = uint32(binary.BigEndian.Uint16(p.data[estart+26 : estart+28]))
-			if err := p.walk(estart+78, e.off+e.size, path+".avc1"); err != nil {
+			if err := p.walk(estart+78, e.off+e.size, epath); err != nil {
 				return err
 			}
 		case "mp4a":
 			if e.size-e.hdr < 28 {
-				return model.New(model.CodeTruncated, path+".mp4a", e.off, "truncated audio sample entry")
+				return model.New(model.CodeTruncated, epath, e.off, "truncated audio sample entry")
 			}
 			t := p.track(path)
 			rate := binary.BigEndian.Uint32(p.data[estart+24 : estart+28]) >> 16
-			t.SampleRate = &Field[uint32]{Value: rate, Source: path + ".mp4a.sampleRate"}
-			if err := p.walk(estart+28, e.off+e.size, path+".mp4a"); err != nil {
+			t.SampleRate = &Field[uint32]{Value: rate, Source: epath + ".sampleRate"}
+			if err := p.walk(estart+28, e.off+e.size, epath); err != nil {
 				return err
 			}
 		}
