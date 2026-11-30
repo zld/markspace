@@ -99,7 +99,8 @@ func generateFFmpeg(opts Options, mediaDir string) (*Manifest, error) {
 			if _, err := run("remux", "-i", mp4, "-c", "copy", "-f", "mpegts", tsPath); err != nil {
 				return nil, err
 			}
-			seg, err := describeSegment(mediaDir, idx, mp4, tsPath, int64(idx)*int64(segDur)*SegmentTimescale/1000)
+			seg, err := describeSegment(mediaDir, idx, mp4, tsPath,
+				int64(idx)*int64(segDur)*SegmentTimescale/1000, int64(idx)*int64(segDur))
 			if err != nil {
 				return nil, err
 			}
@@ -140,7 +141,7 @@ func generateFFmpeg(opts Options, mediaDir string) (*Manifest, error) {
 
 // describeSegment reads real facts out of a segment and records the claims
 // the manifest makes. No call to FFmpeg is needed here.
-func describeSegment(mediaDir string, idx int, mp4Path, tsPath string, startTicks int64) (Segment, error) {
+func describeSegment(mediaDir string, idx int, mp4Path, tsPath string, startTicks, startMS int64) (Segment, error) {
 	seg := Segment{
 		Index:      idx,
 		MP4File:    relPath(mediaDir, mp4Path),
@@ -155,7 +156,7 @@ func describeSegment(mediaDir string, idx int, mp4Path, tsPath string, startTick
 	seg.DurationMS = ms
 	seg.VideoFrames = frames
 	seg.ClaimedDurTicks = ms * SegmentTimescale / 1000
-	seg.StartMS = startTicks * 1000 / SegmentTimescale
+	seg.StartMS = startMS
 	seg.EndMS = seg.StartMS + ms
 	h, err := HashFile(mp4Path)
 	if err != nil {

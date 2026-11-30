@@ -46,6 +46,7 @@ const (
 
 	// Rendering and index layer.
 	CodeDurationMismatch  Code = "render/duration-mismatch"
+	CodeTimingBias        Code = "render/timing-bias"
 	CodeContentMismatch   Code = "render/content-mismatch"
 	CodeTrackGap          Code = "render/track-gap"
 	CodeCheckpointCorrupt Code = "index/checkpoint-corrupt"

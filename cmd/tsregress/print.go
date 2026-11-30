@@ -128,7 +128,8 @@ func printEvidence(rep rendition.Report) {
 			line := fmt.Sprintf("  %-6s %-6s claimed=%4dms declared=%4dms measured=%4dms",
 				s.Rendition, t.Track, t.ClaimedNS/1e6, t.DeclaredNS/1e6, t.MeasuredNS/1e6)
 			if t.Track == "video" {
-				line += fmt.Sprintf(" frames=%d period=%s framehash=%s content=%s ymean=%.1f ysd=%.1f",
+				line += fmt.Sprintf(" bias=%s/%s frames=%d period=%s framehash=%s content=%s ymean=%.1f ysd=%.1f",
+					fmtNS(t.StartBiasNS), fmtNS(t.EndBiasNS),
 					t.Frames, fmtNS(t.FramePeriodNS), shortHash(t.FrameHash),
 					shortHash(t.ContentHash), t.PixelMean, t.PixelStddev)
 			}
@@ -188,9 +189,6 @@ func printDiagnostics(runs []renditionRun) {
 }
 
 func fmtNS(ns int64) string {
-	if ns == 0 {
-		return "-"
-	}
 	return fmt.Sprintf("%dms", ns/1e6)
 }
 

@@ -173,3 +173,53 @@ func TestManifestHashVerifiedAgainstContent(t *testing.T) {
 		}
 	}
 }
+
+func TestCumulativeStartBiasDetected(t *testing.T) {
+	// Four 800 ms fragments where the second decodes 120 ms short. The
+	// manifest still places fragment 2 at 1600 ms, but cumulative media
+	// puts it at 1480 ms: a locatable bias of -120 ms, beyond one frame.
+	in := Inputs{
+		Manifest: Manifest{FrameRateNum: 25, FrameRateDen: 1, Renditions: []ManifestRendition{{
+			Name: "240p",
+			Segments: []ManifestSegment{
+				{Index: 0, Name: "240p#0", StartNS: 0, ClaimedNS: 800_000_000},
+				{Index: 1, Name: "240p#1", StartNS: 800_000_000, ClaimedNS: 800_000_000},
+				{Index: 2, Name: "240p#2", StartNS: 1600_000_000, ClaimedNS: 800_000_000},
+			},
+		}}},
+		Container: map[string]*mp4probe.File{},
+		Evidence:  map[string]*Evidence{},
+	}
+	for _, kv := range []struct {
+		key string
+		dur int64
+	}{
+		{"240p#0", 800_000_000},
+		{"240p#1", 680_000_000},
+		{"240p#2", 800_000_000},
+	} {
+		mf := &mp4probe.File{Tracks: []mp4probe.Track{{
+			Handler: "vide", Timescale: 12800, SampleDelta: 512, SampleCount: 20,
+			SegmentDuration: uint64(kv.dur) * 12800 / 1e9,
+		}}}
+		in.Container[kv.key] = mf
+		in.Evidence[kv.key] = &Evidence{
+			Frames: 20, VideoDurationNS: kv.dur, FramePeriodNS: 40_000_000,
+			Decoded: true, FrameHashes: []string{"h"},
+		}
+		// Declared duration matches measured so only the bias can fire.
+	}
+	rep := Compare(in, 40_000_000)
+	var bias *fault.Event
+	for i := range rep.Issues {
+		if rep.Issues[i].Code == fault.CodeTimingBias {
+			bias = &rep.Issues[i]
+		}
+	}
+	if bias == nil {
+		t.Fatalf("no timing bias reported: %+v", rep.Issues)
+	}
+	if bias.Extra["rendition"] != "240p#2" || bias.Extra["start_bias_ns"] != "-120000000" {
+		t.Fatalf("bias = %+v", bias.Extra)
+	}
+}

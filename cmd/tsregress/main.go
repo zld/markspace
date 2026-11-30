@@ -248,6 +248,13 @@ func compareAll(m *fixture.Manifest, opt demoOptions, evs map[string]map[string]
 		containers := map[string]*mp4probe.File{}
 		evMap := map[string]*rendition.Evidence{}
 		actual := map[string]string{}
+		// Each fragment's transport stream is remuxed with a fresh time
+		// base, so its absolute PTS says nothing about its position in the
+		// rendition. Rebase evey fragment onto the manifest timeline using
+		// its own placement; the evidence then measures media duration and
+		// alignment, not the muxer's arbitrary epoch.
+		refNS := int64(0)
+		mr.ReferencePTSNS = refNS
 		for _, seg := range r.Segments {
 			key := fmt.Sprintf("%s#%d", r.Name, seg.Index)
 			mr.Segments = append(mr.Segments, rendition.ManifestSegment{
@@ -292,6 +299,15 @@ func compareAll(m *fixture.Manifest, opt demoOptions, evs map[string]map[string]
 		merged.Limitations = append(merged.Limitations, rep.Limitations...)
 	}
 	return merged
+}
+
+// keysFor returns the segment keys of a rendition in order.
+func keysFor(name string, segs []fixture.Segment) []string {
+	out := make([]string, len(segs))
+	for i, s := range segs {
+		out[i] = fmt.Sprintf("%s#%d", name, s.Index)
+	}
+	return out
 }
 
 // exitCode applies the documented contract.

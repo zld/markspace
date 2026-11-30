@@ -60,6 +60,11 @@ type ManifestRendition struct {
 	Name     string
 	VideoBPS int64
 	Segments []ManifestSegment
+	// ReferencePTSNS is the first decoded presentation time of the
+	// rendition, measured once so the timeline is anchored at media zero.
+	// Each fragment's start is then the cumulative decoded duration of its
+	// predecessors, compared against the manifest's fixed grid.
+	ReferencePTSNS int64
 }
 
 // ManifestSegment is one claimed fragment.
@@ -134,6 +139,7 @@ type Report struct {
 func Compare(in Inputs, toleranceNS int64) Report {
 	var rep Report
 	for _, r := range in.Manifest.Renditions {
+		actualStart := actualStarts(r, in.Evidence)
 		for _, seg := range r.Segments {
 			key := fmt.Sprintf("%s#%d", r.Name, seg.Index)
 			sr := SegmentReport{Rendition: r.Name, Index: seg.Index, Name: seg.Name}
@@ -171,7 +177,7 @@ func Compare(in Inputs, toleranceNS int64) Report {
 				}
 			}
 			if c != nil {
-				sr.Tracks = append(sr.Tracks, compareTracks(key, seg, c, e, toleranceNS, &sr)...)
+				sr.Tracks = append(sr.Tracks, compareTracks(key, seg, actualStart[key], c, e, toleranceNS, &sr)...)
 			}
 			sr.Events = overlapEvents(in.Events, seg.StartNS, seg.StartNS+seg.ClaimedNS)
 			rep.Segments = append(rep.Segments, sr)
@@ -198,7 +204,7 @@ func Compare(in Inputs, toleranceNS int64) Report {
 	return rep
 }
 
-func compareTracks(key string, seg ManifestSegment, c *mp4probe.File, e *Evidence, tolNS int64, sr *SegmentReport) []TrackReport {
+func compareTracks(key string, seg ManifestSegment, actualStartNS int64, c *mp4probe.File, e *Evidence, tolNS int64, sr *SegmentReport) []TrackReport {
 	var out []TrackReport
 	if vt, ok := c.VideoTrack(); ok {
 		tr := TrackReport{Track: "video", ClaimedNS: seg.ClaimedNS}
@@ -209,14 +215,22 @@ func compareTracks(key string, seg ManifestSegment, c *mp4probe.File, e *Evidenc
 			tr.FramePeriodNS = fp
 		}
 		tr.Frames = int(vt.SampleCount)
-		tr.StartBiasNS = 0 // video starts at its own first sample
 		if e != nil && e.Decoded {
 			tr.MeasuredNS = e.VideoDurationNS
 			tr.Frames = e.Frames
 			if e.FramePeriodNS > 0 {
 				tr.FramePeriodNS = e.FramePeriodNS
 			}
-			tr.StartBiasNS = e.FirstVideoPTSNS
+			// A fragment's transport stream is remuxed with its own fixed
+			// time base, so the first PTS is the fragment's zero point. The
+			// bias is therefore the difference between the fragment's own
+			// start time and where the manifest places it, i.e. whether
+			// fragments butt up against each other as claimed.
+			// Start bias: where the cumulative decoded media says this
+			// fragment begins, against where the manifest places it. End
+			// bias is the same comparison for the fragment's end.
+			tr.StartBiasNS = actualStartNS - seg.StartNS
+			tr.EndBiasNS = (actualStartNS + e.VideoDurationNS) - (seg.StartNS + seg.ClaimedNS)
 			tr.ContentHash = hashJoin(e.FrameHashes)
 			if len(e.FrameHashes) > 0 {
 				tr.FrameHash = e.FrameHashes[0]
@@ -227,7 +241,12 @@ func compareTracks(key string, seg ManifestSegment, c *mp4probe.File, e *Evidenc
 			tr.TruePeakDBFS = e.TruePeakDBFS
 		}
 		out = append(out, tr)
-		checkDuration(key, tr, seg, tolNS, sr)
+		// Report the packaging placement error only when the duration
+		// itself is consistent; otherwise the duration issue already
+		// explains the bias and a second event would double-count it.
+		if !checkDuration(key, tr, seg, tolNS, sr) {
+			checkBias(key, tr, tolNS, sr)
+		}
 	}
 	if at, ok := c.AudioTrack(); ok {
 		tr := TrackReport{Track: "audio", ClaimedNS: seg.ClaimedNS}
@@ -255,7 +274,7 @@ func compareTracks(key string, seg ManifestSegment, c *mp4probe.File, e *Evidenc
 // samples are the evidence of record. Audio is compared against the
 // container declaration: a transport-stream remux pads the last AAC frame
 // and the decoder reports the padded span, which is not a packaging claim.
-func checkDuration(key string, tr TrackReport, seg ManifestSegment, tolNS int64, sr *SegmentReport) {
+func checkDuration(key string, tr TrackReport, seg ManifestSegment, tolNS int64, sr *SegmentReport) bool {
 	ref := tr.DeclaredNS
 	source := "container"
 	if tr.Track == "video" && tr.MeasuredNS > 0 {
@@ -263,7 +282,7 @@ func checkDuration(key string, tr TrackReport, seg ManifestSegment, tolNS int64,
 		source = "decoded"
 	}
 	if ref <= 0 || seg.ClaimedNS <= 0 {
-		return
+		return false
 	}
 	diff := ref - seg.ClaimedNS
 	if diff < 0 {
@@ -285,7 +304,61 @@ func checkDuration(key string, tr TrackReport, seg ManifestSegment, tolNS int64,
 				"measured_ns": fmt.Sprintf("%d", tr.MeasuredNS),
 			},
 		})
+		return true
 	}
+	return false
+}
+
+// actualStarts derives each fragment's real start on the rendition
+// timeline by accumulating decoded video durations in index order. The
+// first fragment starts at media zero regardless of its transport epoch.
+func actualStarts(r ManifestRendition, ev map[string]*Evidence) map[string]int64 {
+	segs := append([]ManifestSegment(nil), r.Segments...)
+	sort.Slice(segs, func(i, j int) bool { return segs[i].Index < segs[j].Index })
+	out := map[string]int64{}
+	var acc int64
+	for _, s := range segs {
+		out[s.Name] = acc
+		key := s.Name
+		if e := ev[key]; e != nil && e.Decoded && e.VideoDurationNS > 0 {
+			acc += e.VideoDurationNS
+		} else {
+			acc += s.ClaimedNS
+		}
+	}
+	return out
+}
+
+// checkBias flags a start or end that lands more than the tolerance away
+// from the manifest's placement for the fragment.
+func checkBias(key string, tr TrackReport, tolNS int64, sr *SegmentReport) {
+	if tr.MeasuredNS <= 0 {
+		return
+	}
+	worst := tr.StartBiasNS
+	if v := tr.EndBiasNS; v > worst {
+		worst = v
+	} else if -v > worst {
+		worst = -v
+	}
+	if worst < 0 {
+		worst = -worst
+	}
+	if worst <= tolNS {
+		return
+	}
+	sr.Issues = append(sr.Issues, fault.Event{
+		Code: fault.CodeTimingBias, Source: fault.SourceRender,
+		Severity: fault.SevWarning, Recovery: fault.RecoveredNone,
+		Track: tr.Track, PIDKnown: false, PacketOffset: -1,
+		Detail: fmt.Sprintf("%s %s: start bias %d ns, end bias %d ns exceed %d ns",
+			key, tr.Track, tr.StartBiasNS, tr.EndBiasNS, tolNS),
+		Extra: map[string]string{
+			"rendition": key, "track": string(tr.Track),
+			"start_bias_ns": fmt.Sprintf("%d", tr.StartBiasNS),
+			"end_bias_ns":   fmt.Sprintf("%d", tr.EndBiasNS),
+		},
+	})
 }
 
 // overlapEvents returns events whose timeline position or ordinal span falls
