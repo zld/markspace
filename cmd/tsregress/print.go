@@ -125,9 +125,17 @@ func printEvidence(rep rendition.Report) {
 	fmt.Printf("\n== segments ==\n")
 	for _, s := range rep.Segments {
 		for _, t := range s.Tracks {
-			fmt.Printf("  %-10s %-6s claimed=%4dms declared=%4dms measured=%4dms frames=%d period=%s hash=%s\n",
-				s.Rendition, t.Track, t.ClaimedNS/1e6, t.DeclaredNS/1e6, t.MeasuredNS/1e6,
-				t.Frames, fmtNS(t.FramePeriodNS), shortHash(t.ContentHash))
+			line := fmt.Sprintf("  %-6s %-6s claimed=%4dms declared=%4dms measured=%4dms",
+				s.Rendition, t.Track, t.ClaimedNS/1e6, t.DeclaredNS/1e6, t.MeasuredNS/1e6)
+			if t.Track == "video" {
+				line += fmt.Sprintf(" frames=%d period=%s framehash=%s content=%s ymean=%.1f ysd=%.1f",
+					t.Frames, fmtNS(t.FramePeriodNS), shortHash(t.FrameHash),
+					shortHash(t.ContentHash), t.PixelMean, t.PixelStddev)
+			}
+			if t.LoudnessLUFS != 0 || t.TruePeakDBFS != 0 {
+				line += fmt.Sprintf(" lufs=%.1f peak=%.1fdBFS", t.LoudnessLUFS, t.TruePeakDBFS)
+			}
+			fmt.Println(line)
 		}
 	}
 	for _, e := range rep.Issues {

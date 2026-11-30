@@ -100,6 +100,11 @@ type TrackReport struct {
 	Frames        int         `json:"frames"`
 	FramePeriodNS int64       `json:"frame_period_ns"`
 	ContentHash   string      `json:"content_hash"`
+	FrameHash     string      `json:"frame_hash,omitempty"`
+	PixelMean     float64     `json:"pixel_mean,omitempty"`
+	PixelStddev   float64     `json:"pixel_stddev,omitempty"`
+	LoudnessLUFS  float64     `json:"loudness_lufs,omitempty"`
+	TruePeakDBFS  float64     `json:"true_peak_dbfs,omitempty"`
 }
 
 // SegmentReport is the full comparison for one published fragment.
@@ -213,6 +218,13 @@ func compareTracks(key string, seg ManifestSegment, c *mp4probe.File, e *Evidenc
 			}
 			tr.StartBiasNS = e.FirstVideoPTSNS
 			tr.ContentHash = hashJoin(e.FrameHashes)
+			if len(e.FrameHashes) > 0 {
+				tr.FrameHash = e.FrameHashes[0]
+			}
+			tr.PixelMean = e.PixelMean
+			tr.PixelStddev = e.PixelStddev
+			tr.LoudnessLUFS = e.LoudnessLUFS
+			tr.TruePeakDBFS = e.TruePeakDBFS
 		}
 		out = append(out, tr)
 		checkDuration(key, tr, seg, tolNS, sr)
@@ -227,6 +239,8 @@ func compareTracks(key string, seg ManifestSegment, c *mp4probe.File, e *Evidenc
 		}
 		if e != nil && e.Decoded {
 			tr.MeasuredNS = e.AudioDurationNS
+			tr.LoudnessLUFS = e.LoudnessLUFS
+			tr.TruePeakDBFS = e.TruePeakDBFS
 		}
 		out = append(out, tr)
 		checkDuration(key, tr, seg, tolNS, sr)

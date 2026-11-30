@@ -114,6 +114,13 @@ func cmdDemo(args []string) int {
 		fmt.Fprintf(os.Stderr, "tsregress: %v\n", err)
 		return exitFatal
 	}
+	// The checkpoint injection class is not a media edit: it means "after
+	// writing the index, damage one committed block" so the same command
+	// line exercises recovery. It implies checkpoint damage without needing
+	// a second flag.
+	if injections.CorruptCheck {
+		opt.corruptCheck = true
+	}
 	if err := os.MkdirAll(opt.work, 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "tsregress: work dir: %v\n", err)
 		return exitFatal
