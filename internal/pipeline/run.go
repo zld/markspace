@@ -429,7 +429,6 @@ func validateCodec(ctx context.Context, opts Options, dirs layout, name string) 
 	if err != nil {
 		return nil, err
 	}
-	_ = raw
 
 	// Segments in raw-stream coordinates, timed from the container's keyframe
 	// samples in order.
@@ -445,7 +444,10 @@ func validateCodec(ctx context.Context, opts Options, dirs layout, name string) 
 	if err != nil {
 		return nil, err
 	}
-	end := conv.Convert(clock.Ticks(vt.Duration))
+	// The stream ends on the last sample's end, which is a sample boundary by
+	// construction; the track duration header may be rounded differently.
+	lastSample := vt.Samples[len(vt.Samples)-1]
+	end := conv.Convert(clock.Ticks(lastSample.Timestamp) + clock.Ticks(lastSample.Duration))
 	if last := segs[len(segs)-1]; end <= last.Timestamp {
 		end = last.Timestamp + 1
 	}
@@ -647,8 +649,7 @@ func checkTickTiling(vt container.Track, segs []segment.Segment, _ map[int]clock
 	boundaries := map[clock.Ticks]bool{}
 	for _, s := range vt.Samples {
 		boundaries[conv.Convert(clock.Ticks(s.Timestamp))] = true
-		boundaries[conv.Convert(clock.Ticks(s.Timestamp))+
-			conv.Convert(clock.Ticks(s.Duration))] = true
+		boundaries[conv.Convert(clock.Ticks(s.Timestamp)+clock.Ticks(s.Duration))] = true
 	}
 	for _, seg := range segs {
 		if !boundaries[seg.Timestamp] {

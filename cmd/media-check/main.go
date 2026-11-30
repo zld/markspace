@@ -36,6 +36,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "demo":
 		return runDemo(args[1:], stdout, stderr)
+	case "probe":
+		return runProbe(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		fmt.Fprintln(stdout, usage())
 		return fault.ExitOK
@@ -50,6 +52,7 @@ func usage() string {
 
 commands:
   demo   generate fixtures, validate codecs, migrate, publish and recover
+  probe  parse one raw stream and report the first failing byte offset
 
 flags:
   --workdir DIR          working directory (required)
@@ -62,6 +65,9 @@ flags:
   --no-measure           skip offscreen FFmpeg measurement
   --no-fixture           reuse fixtures already present in the workdir
   --width N --height N --rate N --seconds F   fixture geometry
+
+probe flags:
+  --path FILE --codec h264|h265|av1 [--max-bytes N]
 
 exit codes: 0 success, 2 input/validation error, 3 interrupted`
 }
@@ -126,6 +132,36 @@ func runDemo(args []string, stdout, stderr io.Writer) int {
 		return fault.ExitCode(err)
 	}
 	printSuccess(stdout, res)
+	return fault.ExitOK
+}
+
+// runProbe validates one raw stream and reports the first failing byte.
+func runProbe(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("probe", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	path := fs.String("path", "", "raw stream to parse")
+	codecName := fs.String("codec", "", "h264, h265 or av1")
+	maxBytes := fs.Int64("max-bytes", 0, "size limit in bytes")
+	if err := fs.Parse(args); err != nil {
+		return fault.ExitInput
+	}
+	if *path == "" || *codecName == "" {
+		fmt.Fprintln(stderr, "error: --path and --codec are required")
+		return fault.ExitInput
+	}
+	report, err := pipeline.ProbeFile(*path, *codecName, *maxBytes)
+	if err != nil {
+		fmt.Fprintf(stderr, "probe failed: %v\n", err)
+		return fault.ExitCode(err)
+	}
+	fmt.Fprintf(stdout, "probe codec=%s bytes=%d units=%d keyframes=%d\n",
+		report.Codec, report.Size, report.Units, report.Keyframes)
+	if report.Err != nil {
+		fmt.Fprintf(stdout, "probe first-failure offset=%d code=%s %s\n",
+			report.Offset, report.Code, report.Detail)
+		return fault.ExitInput
+	}
+	fmt.Fprintln(stdout, "probe RESULT: OK")
 	return fault.ExitOK
 }
 

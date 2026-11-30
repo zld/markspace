@@ -150,8 +150,9 @@ func (s *Stream) ContainingUnit(offset int64) (Unit, bool) {
 func Parse(data []byte, kind Kind, limit Limit) (*Stream, error) {
 	limit = limit.normalized()
 	if int64(len(data)) > limit.MaxBytes {
-		return nil, fault.New(fault.CodeStreamOversize, fault.OffsetUnknown,
-			"input is %d bytes, limit is %d", len(data), limit.MaxBytes)
+		return nil, fault.New(fault.CodeStreamOversize, limit.MaxBytes,
+			"input is %d bytes, limit is %d; first byte past the limit is at %d",
+			len(data), limit.MaxBytes, limit.MaxBytes)
 	}
 	if len(data) == 0 {
 		return nil, fault.New(fault.CodeStreamEmpty, 0, "empty elementary stream")

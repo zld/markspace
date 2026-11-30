@@ -119,7 +119,7 @@ func TestParseOversize(t *testing.T) {
 	data := buildH264(t)
 	_, err := Parse(bytes.NewReader(data), Limit{MaxBytes: 16})
 	fe, _ := fault.From(err)
-	if fe == nil || fe.Code != fault.CodeContainerOversize {
+	if fe == nil || fe.Code != fault.CodeContainerOversize || fe.Offset != 16 {
 		t.Fatalf("err=%v", err)
 	}
 }

@@ -243,7 +243,7 @@ func TestParseLengthPrefixedTruncated(t *testing.T) {
 func TestOversizeInput(t *testing.T) {
 	_, err := Parse(make([]byte, 64), H264, Limit{MaxBytes: 32})
 	fe, _ := fault.From(err)
-	if fe == nil || fe.Code != fault.CodeStreamOversize {
+	if fe == nil || fe.Code != fault.CodeStreamOversize || fe.Offset != 32 {
 		t.Fatalf("err=%v", err)
 	}
 }

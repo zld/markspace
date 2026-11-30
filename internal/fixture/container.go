@@ -3,7 +3,6 @@ package fixture
 import (
 	"bytes"
 	"encoding/binary"
-	"fmt"
 	"math"
 	"os"
 
@@ -33,9 +32,13 @@ func writeContainer(c Codec, rawPath, outPath string) error {
 	if err != nil {
 		return err
 	}
+	// A 48 kHz container with a 4810-tick sample duration is deliberately
+	// not an integer multiple of the 90 kHz unified base, so the floor
+	// rounding and its bounded alignment error are exercised on the demo path
+	// rather than only in unit tests.
 	spec := container.BuildSpec{
-		Codec: kind, Timescale: 10240, Width: 96, Height: 54,
-		NALLength: 4, SampleDelta: 1024,
+		Codec: kind, Timescale: 48000, Width: 96, Height: 54,
+		NALLength: 4, SampleDelta: 4810,
 	}
 	if kind == codec.AV1 {
 		spec.NALLength = 0
@@ -81,18 +84,11 @@ func writeContainer(c Codec, rawPath, outPath string) error {
 		spec.ConfigBox = "hvcC"
 		spec.Config = hvcConfig(st, raw)
 	}
-	if _, err := os.Stat(outPath); err == nil {
-		_ = os.Remove(outPath)
-	}
-	// One sample per coded picture. A sample starts immediately after the
-	// previous picture, so parameter sets, SEI and access unit delimiters that
-	// precede a keyframe travel with it. This keeps container sample counts in
-	// step with raw-stream keyframe counts and makes each picture decodable
-	// from a keyframe cut.
 	// Container samples are cut on picture boundaries, so their
 	// concatenation aligns exactly with the stream's unit boundaries. AV1
 	// temporal units are delimited by temporal delimiter OBUs; other codecs
-	// cut after each picture unit.
+	// cut after each picture unit. Parameter sets, SEI and access unit
+	// delimiters precede their picture and therefore travel with it.
 	var cuts []int
 	if kind == codec.AV1 {
 		cuts = []int{0}
@@ -298,5 +294,3 @@ func losslessWAV(seconds float64, rate int) []byte {
 	}
 	return buf.Bytes()
 }
-
-var _ = fmt.Sprintf

@@ -59,3 +59,28 @@ func TestInterruptExitThree(t *testing.T) {
 		t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), errb.String())
 	}
 }
+
+func TestProbeReportsOffset(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	dir := t.TempDir()
+	var out, errb bytes.Buffer
+	if code := run([]string{"demo", "--workdir", dir, "--codecs", "h264",
+		"--corrupt-offset", "37", "--no-measure"}, &out, &errb); code != 0 {
+		t.Fatalf("setup exit=%d stderr=%s", code, errb.String())
+	}
+	if code := run([]string{"probe", "--path", dir + "/input/h264.raw", "--codec", "h264"}, &out, &errb); code != 0 {
+		t.Fatalf("probe good exit=%d stderr=%s", code, errb.String())
+	}
+	if code := run([]string{"probe", "--path", "/nonexistent.raw", "--codec", "h264"}, &out, &errb); code != 2 {
+		t.Fatalf("probe missing exit=%d", code)
+	}
+}
+
+func TestProbeRequiresFlags(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"probe"}, &out, &errb); code != 2 {
+		t.Fatalf("exit=%d", code)
+	}
+}

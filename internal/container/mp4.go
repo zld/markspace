@@ -98,8 +98,9 @@ func ParseFile(path string, limit Limit) (*File, error) {
 		return nil, fault.Wrap(fault.CodeContainerUnreadable, fault.OffsetUnknown, err, "stat %s", path)
 	}
 	if info.Size() > limit.MaxBytes {
-		return nil, fault.New(fault.CodeContainerOversize, fault.OffsetUnknown,
-			"container is %d bytes, limit is %d", info.Size(), limit.MaxBytes)
+		return nil, fault.New(fault.CodeContainerOversize, limit.MaxBytes,
+			"container is %d bytes, limit is %d; first byte past the limit is at %d",
+			info.Size(), limit.MaxBytes, limit.MaxBytes)
 	}
 	return Parse(f, limit)
 }
@@ -177,8 +178,9 @@ func Parse(r io.ReadSeeker, limit Limit) (*File, error) {
 		return nil, fault.Wrap(fault.CodeContainerUnreadable, fault.OffsetUnknown, err, "seek end")
 	}
 	if size > limit.MaxBytes {
-		return nil, fault.New(fault.CodeContainerOversize, fault.OffsetUnknown,
-			"container is %d bytes, limit is %d", size, limit.MaxBytes)
+		return nil, fault.New(fault.CodeContainerOversize, limit.MaxBytes,
+			"container is %d bytes, limit is %d; first byte past the limit is at %d",
+			size, limit.MaxBytes, limit.MaxBytes)
 	}
 	top, err := listBoxes(r, 0, size, -1)
 	if err != nil {
