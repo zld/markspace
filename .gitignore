@@ -1,0 +1,3 @@
+# Runtime output: fixtures, checkpoints, evidence and terminal reports.
+.tmp/
+*.test
