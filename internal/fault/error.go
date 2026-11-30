@@ -41,12 +41,12 @@ const (
 	CodeContainerOversize   Code = "E_CONTAINER_OVERSIZE"
 
 	// Tracks.
-	CodeTrackMissing       Code = "E_TRACK_MISSING"
-	CodeTrackDuplicate     Code = "E_TRACK_DUPLICATE"
-	CodeTrackTimeRegression Code = "E_TRACK_TIME_REGRESSION"
+	CodeTrackMissing         Code = "E_TRACK_MISSING"
+	CodeTrackDuplicate       Code = "E_TRACK_DUPLICATE"
+	CodeTrackTimeRegression  Code = "E_TRACK_TIME_REGRESSION"
 	CodeTrackSliceOutOfRange Code = "E_TRACK_SLICE_OUT_OF_RANGE"
-	CodeTrackBadTimescale  Code = "E_TRACK_BAD_TIMESCALE"
-	CodeTrackTooMany       Code = "E_TRACK_TOO_MANY"
+	CodeTrackBadTimescale    Code = "E_TRACK_BAD_TIMESCALE"
+	CodeTrackTooMany         Code = "E_TRACK_TOO_MANY"
 
 	// Segments and RTP.
 	CodeSegmentEmpty       Code = "E_SEGMENT_EMPTY"
