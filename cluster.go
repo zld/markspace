@@ -212,12 +212,24 @@ func ValidateMedia(res *ParseResult) {
 			b.Reason = "structural"
 			continue
 		}
-		if want := sha256.Sum256(b.Frame); want != b.FrameSHA {
+		want := sha256.Sum256(b.Frame)
+		if want != b.FrameSHA {
+			// A digest mismatch means the frame bytes changed after parsing.
+			// Record expected and actual so the manifest can show both.
+			a := newAnomaly(CodeChecksumMismatch, StageValidate, "media", b.Offset, "frame-digest")
+			a.Track = b.Track
+			a.Interval = Interval{Start: b.TimeNs, End: b.EndNs}
+			a.Expected = "sha256=" + HashHex(want[:])
+			a.Actual = "sha256=" + HashHex(b.FrameSHA[:])
+			a.Message = "block frame digest mismatch"
+			a.Recoverable = true
+			res.Anomalies = append(res.Anomalies, a)
 			b.Reason = "digest"
 			continue
 		}
 		b.Valid = true
 	}
+	SortAnomalies(res.Anomalies)
 }
 
 // SortBlocks defines the canonical block order used by restore and manifest.

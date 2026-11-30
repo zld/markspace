@@ -43,6 +43,5 @@
   ],
   "restored_bytes": 1024,
   "restored_sha256": "738041fac264d86bb712ec7961749fb4fcbd4c477cf1d6b02ff7d9e63b9cefb0",
-  "manifest_sha256": "f168df9cf1b20b36b7f742a7754f33e205e5e2801081a4f53e90a89b01ef0e32",
-  "note": "interrupted after scan"
+  "manifest_sha256": "f168df9cf1b20b36b7f742a7754f33e205e5e2801081a4f53e90a89b01ef0e32"
 }

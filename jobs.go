@@ -301,6 +301,18 @@ func (j *Job) buildManifest(res *Result, params Params, already map[string]bool)
 	return m
 }
 
+// deferredEntryCount counts the entries whose verdict is a budget deferral, so
+// the summary agrees with the per-interval rows a reader sees.
+func deferredEntryCount(entries []Entry) int {
+	n := 0
+	for _, e := range entries {
+		if e.Conclusion == ConclusionDeferred {
+			n++
+		}
+	}
+	return n
+}
+
 // allAnomalies lists every anomaly including budget deferrals, sorted
 // canonically. Duplicates are removed because a deferral can be reported by
 // both the planner and a block verdict.

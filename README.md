@@ -21,6 +21,8 @@ go build ./...
 go test ./...
 ```
 
+The repository is validated with `go vet ./...`; every file is `gofmt`-clean.
+
 ## Demo
 
 Generate three deterministic scenarios (normal, faults, tight budget), recover

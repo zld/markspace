@@ -16,8 +16,12 @@ func ScenarioSummary(res *Result, cfg JobConfig) string {
 	rec := res.Recovery
 	m := res.Manifest
 
+	budget := cfg.Budget
+	if res.Manifest != nil {
+		budget = res.Manifest.Params.Budget
+	}
 	fmt.Fprintf(&b, "joint-recovery: seed=%d scenario=%s budget=%d mode=%s\n",
-		cfg.Seed, cfg.Scenario, cfg.Budget, modeName(res))
+		cfg.Seed, cfg.Scenario, budget, modeName(res))
 	if res.Resumed {
 		fmt.Fprintf(&b, "resumed from checkpoint: %v\n", res.Resumed)
 	}
