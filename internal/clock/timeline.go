@@ -286,7 +286,13 @@ func (t Timeline) MediaToProgram(media int64) (Rational, error) {
 			continue
 		}
 		offset, err := SubInt64(media, s.edit.MediaTimeTicks)
-		if err != nil || offset < 0 {
+		if err != nil {
+			// An overflow while locating the edit window is a real error,
+			// not "outside this span"; report it instead of skipping.
+			return Rational{}, Wrap(t.TrackID, 0, StageTimeline, "media_to_program",
+				fmt.Errorf("edit %d: %w", i, err))
+		}
+		if offset < 0 {
 			continue
 		}
 		if CmpInt(offset, s.mediaDuration) >= 0 {
