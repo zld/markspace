@@ -63,7 +63,7 @@ type seqItem struct {
 // synthesized for it.
 func ReorderStream(pkts []RTPPacket, opts ReorderOptions) ([]RTPPacket, []AnomalyError, RTPStats) {
 	if opts.WaitWindow == 0 {
-		opts.WaitWindow = 32
+		opts.WaitWindow = 8
 	}
 	if opts.ClockRate == 0 {
 		opts.ClockRate = 90000
@@ -88,23 +88,21 @@ func ReorderStream(pkts []RTPPacket, opts ReorderOptions) ([]RTPPacket, []Anomal
 		for i := range items {
 			items[i].ext = ext.extend(items[i].pkt.Seq)
 		}
-		// Reorder is an arrival-order property: count packets that arrive
-		// behind the highest sequence already seen.
+		// Deduplicate first, then judge reordering: a duplicate that arrives
+		// late is not a reorder. Reorder is an arrival-order property, counted
+		// when a new packet arrives behind the highest sequence so far.
+		seen := map[int64]RTPPacket{}
 		hi := int64(-1 << 62)
 		for _, it := range items {
+			if _, dup := seen[it.ext]; dup {
+				stats.Duplicates++
+				continue
+			}
 			if it.ext < hi {
 				stats.Reordered++
 			}
 			if it.ext > hi {
 				hi = it.ext
-			}
-		}
-		// Deduplicate by extended sequence, keeping the first arrival.
-		seen := map[int64]RTPPacket{}
-		for _, it := range items {
-			if _, dup := seen[it.ext]; dup {
-				stats.Duplicates++
-				continue
 			}
 			seen[it.ext] = it.pkt
 		}

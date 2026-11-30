@@ -2,8 +2,8 @@ package archive
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
-	"io"
 )
 
 // EBML element IDs interpreted by the scanner. Anything else is skipped by its
@@ -31,6 +31,8 @@ const (
 )
 
 const DefaultMaxElementSize = 64 << 20
+
+var ErrTruncated = errors.New("truncated input")
 
 var (
 	clusterMagic = []byte{0x1F, 0x43, 0xB6, 0x75}
@@ -272,9 +274,10 @@ func (s *scanner) walk(off, limit int64, depth int, cl *clusterCtx) {
 			} else {
 				s.walk(h.dataStart, childLimit, depth+1, cl)
 			}
-			off = end
-			if childLimit < end {
+			if h.unknown {
 				off = childLimit
+			} else {
+				off = end
 			}
 		default:
 			if h.unknown {
@@ -403,5 +406,3 @@ func (s *scanner) parseTrackEntry(h header, end int64) {
 	s.res.Tracks = append(s.res.Tracks, t)
 	s.durs[t.Number] = t.DurationNs
 }
-
-var _ = io.EOF
