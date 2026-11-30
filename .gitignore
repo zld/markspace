@@ -1,0 +1,14 @@
+# Build artifacts (delivered binaries live under /tmp, never in the tree)
+/streamcheck
+*.exe
+*.out
+
+# Local demo/working output directories
+/tmp/
+*.test
+
+# Editor/OS noise
+.DS_Store
+*.swp
+.idea/
+.vscode/
