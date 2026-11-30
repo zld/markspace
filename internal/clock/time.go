@@ -22,6 +22,7 @@ const PCRModulus uint64 = 1 << 33
 var (
 	ErrPCRUnresolvable = errors.New("clock: pcr unresolvable")
 	ErrPCRStepTooLarge = errors.New("clock: pcr step exceeds half the modulus")
+	ErrPCRRegression   = errors.New("clock: pcr went backwards")
 	ErrBadTimescale    = errors.New("clock: timescale must be positive")
 )
 
@@ -106,13 +107,15 @@ func (u *Unwrapper) Unwrap(next uint64) (uint64, string, error) {
 		u.lastRaw = next
 		return u.acc, "cont", nil
 	}
-	// Raw went backwards. A wrap contributes mod; a genuine regression of
-	// less than half the modulus is still accepted but reported as "cont"
-	// by the caller through the large backward step. We only rebase when
-	// the wrap explanation is the smaller of the two.
+	// Raw went backwards. Exactly one wrap would imply a forward step of
+	// mod - lastRaw + next. If that implied step is small the wrap is the
+	// only coherent explanation; if it is large the counter simply
+	// regressed, which is an error the caller must report rather than
+	// rebase silently.
 	wrappedStep := u.mod - u.lastRaw + next
 	if wrappedStep > u.mod/2 {
-		return 0, "", fmt.Errorf("%w: backward step %d", ErrPCRStepTooLarge, u.lastRaw-next)
+		return 0, "", fmt.Errorf("%w: raw %d -> %d (backward %d)",
+			ErrPCRRegression, u.lastRaw, next, u.lastRaw-next)
 	}
 	u.acc += wrappedStep
 	u.lastRaw = next
