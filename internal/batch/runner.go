@@ -1,6 +1,7 @@
 package batch
 
 import (
+	"fmt"
 	"io"
 
 	merrors "rtrepair/internal/errors"
@@ -106,11 +107,32 @@ func (r *Runner) Execute(events io.Reader, eventsSource string, scan *mp4.Scan) 
 	if err != nil {
 		return result, err
 	}
+	// An explicit checkpoint interrupt takes precedence so its saved work is
+	// signalled with exit 4 even when the input also contained corrupt records.
 	if interrupted {
 		return result, merrors.New(merrors.StageBatch, merrors.ReasonInterrupted,
 			r.opts.IndexPath, -1, "interrupted after checkpoint limit; checkpoint saved")
 	}
+	// Corrupt input is never fatal to processing: valid entries are indexed,
+	// but the run reports exit 2 and names the structured problems.
+	if corrupt := buildCorruption(build); corrupt != nil {
+		return result, corrupt
+	}
 	return result, nil
+}
+
+// buildCorruption returns a structured corrupt-input error when the event log
+// had malformed records or the media trace had invalid fragments.
+func buildCorruption(b *BuildResult) error {
+	count := len(b.Stats.IngestErrors)
+	if b.Scan != nil {
+		count += len(b.Scan.Problems)
+	}
+	if count == 0 {
+		return nil
+	}
+	return merrors.New(merrors.StageBatch, merrors.ReasonMalformedLine,
+		"input", -1, fmt.Sprintf("%d corrupt record(s)/fragment(s); valid results retained", count))
 }
 
 // writeChunks emits entries starting at chunk startChunk, honoring the

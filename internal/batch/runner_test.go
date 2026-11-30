@@ -8,6 +8,7 @@ import (
 
 	"github.com/pion/rtp"
 
+	merrors "rtrepair/internal/errors"
 	"rtrepair/internal/ingest"
 	"rtrepair/internal/model"
 	"rtrepair/internal/mp4"
@@ -45,13 +46,25 @@ func buildTrace(t *testing.T, fragCount, samplesPer int) *mp4.Scan {
 // boundary records. RTP timestamps advance exactly one frame per packet.
 func eventLog(t *testing.T, packetCount int) string {
 	t.Helper()
+	return eventLogFrom(t, 0, packetCount)
+}
+
+// eventLogTail renders count packets starting at sequence start.
+func eventLogTail(t *testing.T, start, count int) string {
+	t.Helper()
+	return eventLogFrom(t, start, count)
+}
+
+func eventLogFrom(t *testing.T, start, count int) string {
+	t.Helper()
 	var sb strings.Builder
-	for i := 0; i < packetCount; i++ {
+	for i := 0; i < count; i++ {
+		seq := start + i
 		p := &rtp.Packet{
 			Header: rtp.Header{
 				Version: 2, PayloadType: 96, SSRC: 1,
-				SequenceNumber: uint16(i),
-				Timestamp:      uint32(i) * 960,
+				SequenceNumber: uint16(seq),
+				Timestamp:      uint32(seq) * 960,
 			},
 			Payload: []byte{0x20, 0x01, 0x02, 0x03},
 		}
@@ -137,4 +150,25 @@ func TestRunnerInterruptThenResume(t *testing.T) {
 	if res2.Store.ContentHash() != res3.Store.ContentHash() {
 		t.Fatal("resumed run hash differs from clean run")
 	}
+}
+
+func TestRunnerCorruptInputReturnsCodeTwoButKeepsResults(t *testing.T) {
+	scan := buildTrace(t, 2, 2)
+	good := eventLog(t, 4)
+	// A malformed line with a bad checksum sits between valid records.
+	corrupt := good + "rtp|src-a|48000|opus|AAAA|deadbeef\n" + eventLogTail(t, 4, 2)
+
+	dir := t.TempDir()
+	r := NewRunner(RunOptions{IndexPath: filepath.Join(dir, "i.bin"), ChunkSize: 4, ReorderWindow: 8})
+	res, err := r.Execute(strings.NewReader(corrupt), "events.log", scan)
+	if err == nil {
+		t.Fatal("corrupt input must return an error")
+	}
+	if code := merrors.CodeOf(err); code != merrors.ExitCorruptInput {
+		t.Fatalf("exit code = %d want 2", code)
+	}
+	if res == nil || len(res.Build.Stats.IngestErrors) != 1 {
+		t.Fatalf("corrupt record not retained as structured error: %+v", res)
+	}
+	res.Store.Close()
 }
