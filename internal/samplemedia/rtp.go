@@ -101,12 +101,13 @@ func BuildRTP(sc RTPScenario) []*TrackStream {
 		// descriptor linking source track 0 into track 1.
 		if t == 1 && sc.Tracks > 1 && sc.TransitionDur > 0 {
 			start := uint32(sc.Seed&0xFFFF)*90 + sc.TransitionTick
+			// Layout: magic(4) src(2) dst(2) start(4) duration(4) = 16 bytes.
 			pl := make([]byte, 16)
 			copy(pl[0:4], TransitionMagic[:])
-			binary.BigEndian.PutUint16(pl[4:], 1) // source track
-			binary.BigEndian.PutUint16(pl[6:], 2) // destination track
-			binary.BigEndian.PutUint64(pl[8:], uint64(start))
-			binary.BigEndian.PutUint32(pl[12:], sc.TransitionDur)
+			binary.BigEndian.PutUint16(pl[4:6], 1) // source track
+			binary.BigEndian.PutUint16(pl[6:8], 2) // destination track
+			binary.BigEndian.PutUint32(pl[8:12], start)
+			binary.BigEndian.PutUint32(pl[12:16], sc.TransitionDur)
 			ts.Packets = append(ts.Packets, &rtp.Packet{
 				Header: rtp.Header{
 					Version: 2, PayloadType: PTTransition, SSRC: ssrc,
