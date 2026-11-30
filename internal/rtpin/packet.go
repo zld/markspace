@@ -34,11 +34,11 @@ const (
 
 // Segment is one parsed envelope plus its position in the trace stream.
 type Segment struct {
-	Offset       uint64       // payload offset in the reassembled object
-	Arrival      uint64       // simulated arrival time in nanoseconds
-	Packet       *rtp.Packet  // parsed RTP packet
-	Raw          []byte       // raw RTP bytes
-	StreamOffset int64        // byte offset of this envelope in the trace
+	Offset       uint64      // payload offset in the reassembled object
+	Arrival      uint64      // simulated arrival time in nanoseconds
+	Packet       *rtp.Packet // parsed RTP packet
+	Raw          []byte      // raw RTP bytes
+	StreamOffset int64       // byte offset of this envelope in the trace
 }
 
 // TraceWriter appends envelopes to an output stream.
