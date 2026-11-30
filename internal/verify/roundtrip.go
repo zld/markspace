@@ -106,7 +106,9 @@ func Run(groups []Group, exp Expected) (Report, error) {
 		}
 		out.Failures = append(out.Failures, gr.Failures...)
 	}
-	// An all-zero metric with no groups is meaningless; groups always set it.
+	// RTP anchors are evidence, not a hard failure: a mismatch means the
+	// fMP4 time mapping and the RTP clock disagree, which is worth surfacing
+	// in the report but should not rewrite media times.
 	out.OK = len(out.Failures) == 0
 	return out, nil
 }

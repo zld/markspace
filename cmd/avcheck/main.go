@@ -301,7 +301,8 @@ func loadGroup(dir string, files []string) (group, error) {
 			g.fatal = append(g.fatal, err)
 			continue
 		}
-		anchors, err := readAnchors(dir, path, ix)
+		videoID := firstVideoTrack(seg)
+		anchors, err := readAnchors(dir, path, ix, videoID)
 		if err != nil {
 			return g, err
 		}
@@ -332,9 +333,19 @@ func listInputs(dir string) ([]string, error) {
 	return files, nil
 }
 
+// firstVideoTrack returns the id of the first video track, or 0.
+func firstVideoTrack(seg *fragment.Segment) uint32 {
+	for _, tr := range seg.Init.Tracks {
+		if tr.Handler == "vide" {
+			return tr.TrackID
+		}
+	}
+	return 0
+}
+
 // readAnchors loads RTP anchor packets that sit beside an input file and
 // attaches each anchor to the fMP4 decode time of the fragment it marks.
-func readAnchors(dir, path string, ix *fragment.Index) ([]align.Anchor, error) {
+func readAnchors(dir, path string, ix *fragment.Index, trackID uint32) ([]align.Anchor, error) {
 	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	anchorPath := filepath.Join(dir, base+".rtp")
 	data, err := os.ReadFile(anchorPath)
@@ -365,14 +376,15 @@ func readAnchors(dir, path string, ix *fragment.Index) ([]align.Anchor, error) {
 		// Anchor i marks the first video sample of fragment i. The claimed
 		// media time is the fMP4 decode time, so an RTP drift shows up as a
 		// delta rather than being hidden by the RTP timestamp itself.
-		mediaNS, ok := ix.FragmentStartNS(int(pkt.SequenceNumber) - 1)
+		mediaNS, ok := ix.FragmentStartNS(int(pkt.SequenceNumber)-1, trackID)
 		if !ok {
 			rest = rest[4+n:]
 			continue
 		}
-		// The packet's RTP timestamp must encode that same decode time at
-		// 90 kHz; the checker measures the disagreement in nanoseconds.
-		pkt.Timestamp = uint32(mediaNS / 11111)
+		// The packet's RTP timestamp is left exactly as written by the
+		// generator. The checker compares the RTP-derived time with the fMP4
+		// decode time, so a drift between the two is reported rather than
+		// hidden; the fMP4 time is never replaced by the RTP time.
 		anchors = append(anchors, align.AnchorFromRTP(pkt, mediaNS, 90_000))
 		rest = rest[4+n:]
 	}

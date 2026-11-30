@@ -47,9 +47,10 @@ func writeVerify(path string, rep verify.Report) error {
 
 // writeAnchors writes RTP anchor packets beside each representation. Each
 // anchor marks the first sample of a fragment: packet i carries sequence
-// number i+1, and the reader attaches it to that fragment's fMP4 decode
-// time. The RTP timestamp is the 90 kHz clock of that decode time, so the
-// anchor validates the fMP4 mapping instead of supplying it.
+// number i+1 and the 90 kHz RTP timestamp of that fragment's first sample.
+// The reader attaches it to the fragment's fMP4 decode time and the checker
+// compares the two clocks; the anchor validates the fMP4 mapping instead of
+// supplying it.
 //
 // RTP packets carry no length delimiter, so the file is a sequence of
 // records: a 4-byte big-endian length followed by one encoded RTP packet.
@@ -60,7 +61,10 @@ func writeAnchors(dir string, reps []fixture.Result) error {
 		}
 		var buf []byte
 		for i := 0; i < r.Fragments; i++ {
-			pkt := align.BuildRTPPacket(uint16(i+1), 0, "anchor/"+r.Name)
+			// Video runs at 90 kHz in these fixtures, so the RTP timestamp of
+			// fragment i is its tick offset: i * fragment ticks.
+			ts := uint32(uint64(i) * r.VideoFragmentTicks)
+			pkt := align.BuildRTPPacket(uint16(i+1), ts, "anchor/"+r.Name)
 			raw, err := align.EncodeRTP(pkt)
 			if err != nil {
 				return err
