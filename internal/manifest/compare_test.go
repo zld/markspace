@@ -222,3 +222,64 @@ func TestCompareGoodCaseEndBoundariesExact(t *testing.T) {
 		}
 	}
 }
+
+func TestCompareDetectsAudioFormatConflict(t *testing.T) {
+	mm, seg := parseDefault(t)
+	// Declare a 5.1 layout on a stereo track and a mismatched sample rate.
+	for i := range mm.Tracks {
+		if mm.Tracks[i].ID == "a1" {
+			mm.Tracks[i].Layout = "5.1"
+			mm.Tracks[i].SampleRate = 44100
+		}
+	}
+	rep, err := manifest.Compare(mm, seg, manifest.DefaultTolerance())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var layout, rate bool
+	for _, f := range rep.Findings {
+		if f.Track != "a1" {
+			continue
+		}
+		if f.Detail != "" && contains(f.Detail, "layout") {
+			layout = true
+		}
+		if f.Detail != "" && contains(f.Detail, "sample rate") {
+			rate = true
+		}
+	}
+	if !layout || !rate {
+		t.Fatalf("expected layout and rate conflicts, got %v", rep.Findings)
+	}
+}
+
+func TestCompareDetectsColorConflict(t *testing.T) {
+	mm, seg := parseDefault(t)
+	for i := range mm.Tracks {
+		if mm.Tracks[i].ID == "v1" && mm.Tracks[i].Color != nil {
+			mm.Tracks[i].Color.Matrix = 9
+		}
+	}
+	rep, err := manifest.Compare(mm, seg, manifest.DefaultTolerance())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range rep.Findings {
+		if f.Track == "v1" && contains(f.Detail, "conflicts") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected color conflict, got %v", rep.Findings)
+	}
+}
+
+func contains(s, sub string) bool {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
+	}
+	return false
+}

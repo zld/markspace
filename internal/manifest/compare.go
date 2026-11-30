@@ -193,9 +193,84 @@ func Compare(m *Manifest, media *fmp4.Segment, tol Tolerance) (Report, error) {
 			rep.Checks = append(rep.Checks, check)
 		}
 	}
+	rep.Findings = append(rep.Findings, checkTrackFormat(m, byID)...)
 	sortChecks(rep.Checks)
 	core.SortFindings(rep.Findings)
 	return rep, nil
+}
+
+// checkTrackFormat compares each declared track's audio channel layout and
+// sample rate, and its video color metadata, against the media. A mismatch is
+// a stable-format finding so inconsistent or conflicting tracks are reported
+// even when their boundaries match.
+func checkTrackFormat(m *Manifest, media map[uint32]fmp4.TrackInfo) []core.Finding {
+	var out []core.Finding
+	for _, t := range m.Tracks {
+		mt, ok := media[t.MediaTrackID]
+		if !ok {
+			continue
+		}
+		switch t.Kind {
+		case KindAudio:
+			if int64(mt.SampleRate) != t.SampleRate {
+				out = append(out, core.NewFinding(
+					core.CodeManifestInvalid, core.PhaseManifest, core.SeverityError,
+					"audio track %q manifest sample rate %d, media %d", t.ID, t.SampleRate, mt.SampleRate).
+					WithTrack(t.ID))
+			}
+			if t.Channels > 0 && int(mt.ChannelCount) != t.Channels {
+				out = append(out, core.NewFinding(
+					core.CodeManifestInvalid, core.PhaseManifest, core.SeverityError,
+					"audio track %q manifest channels %d, media %d", t.ID, t.Channels, mt.ChannelCount).
+					WithTrack(t.ID))
+			}
+			if want := layoutChannels(t.Layout); want != 0 && int(mt.ChannelCount) != want {
+				out = append(out, core.NewFinding(
+					core.CodeManifestInvalid, core.PhaseManifest, core.SeverityError,
+					"audio track %q layout %q implies %d channels, media has %d",
+					t.ID, t.Layout, want, mt.ChannelCount).WithTrack(t.ID))
+			}
+		case KindVideo:
+			if t.Color == nil {
+				continue
+			}
+			if mt.Color == nil {
+				out = append(out, core.NewFinding(
+					core.CodeManifestInvalid, core.PhaseManifest, core.SeverityError,
+					"video track %q declares color %q but the media carries none", t.ID, t.Color.Scheme).
+					WithTrack(t.ID))
+				continue
+			}
+			if t.Color.Scheme != mt.Color.Type ||
+				t.Color.Primaries != mt.Color.Primaries ||
+				t.Color.Transfer != mt.Color.Transfer ||
+				t.Color.Matrix != mt.Color.Matrix {
+				out = append(out, core.NewFinding(
+					core.CodeManifestInvalid, core.PhaseManifest, core.SeverityError,
+					"video track %q color %s/%d/%d/%d conflicts with media %s/%d/%d/%d",
+					t.ID, t.Color.Scheme, t.Color.Primaries, t.Color.Transfer, t.Color.Matrix,
+					mt.Color.Type, mt.Color.Primaries, mt.Color.Transfer, mt.Color.Matrix).
+					WithTrack(t.ID))
+			}
+		}
+	}
+	return out
+}
+
+// layoutChannels maps a layout name to its channel count, or 0 if unknown.
+func layoutChannels(layout string) int {
+	switch layout {
+	case "mono":
+		return 1
+	case "stereo":
+		return 2
+	case "5.1":
+		return 6
+	case "7.1":
+		return 8
+	default:
+		return 0
+	}
 }
 
 // keyframeAt reports whether a decoded keyframe in the fragment index lands on
