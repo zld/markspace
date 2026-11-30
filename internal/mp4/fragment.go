@@ -5,7 +5,9 @@ package fmp4
 
 import (
 	"bytes"
+	"fmt"
 	"io"
+	"reflect"
 	"sort"
 
 	"github.com/abema/go-mp4"
@@ -208,14 +210,31 @@ func (p *parser) walk(start, end uint64, sc scope) error {
 	return nil
 }
 
-// payload unmarshals a leaf box into dst.
+// payload unmarshals a leaf box into dst. The concrete type is chosen from
+// the box's real type, which matters for any-type boxes (sample entries)
+// whose Go type reports a placeholder type of its own.
 func (p *parser) payload(bi *mp4.BoxInfo, dst mp4.IBox) error {
 	if _, err := p.r.Seek(int64(bi.Offset+bi.HeaderSize), io.SeekStart); err != nil {
 		return p.wrap(err, "seek to payload of %s", bi.Type.String())
 	}
-	if _, err := mp4.Unmarshal(p.r, bi.Size-bi.HeaderSize, dst, bi.Context); err != nil {
+	box, _, err := mp4.UnmarshalAny(p.r, bi.Type, bi.Size-bi.HeaderSize, bi.Context)
+	if err != nil {
 		return p.wrap(err, "unmarshal %s at offset %d", bi.Type.String(), bi.Offset)
 	}
+	if err := copyBox(dst, box); err != nil {
+		return p.wrap(err, "copy %s at offset %d", bi.Type.String(), bi.Offset)
+	}
+	return nil
+}
+
+// copyBox copies the payload of src into dst, which share a box type.
+func copyBox(dst, src mp4.IBox) error {
+	dv := reflect.ValueOf(dst).Elem()
+	sv := reflect.ValueOf(src).Elem()
+	if dv.Type() != sv.Type() {
+		return fmt.Errorf("box type mismatch: have %T, want %T", src, dst)
+	}
+	dv.Set(sv)
 	return nil
 }
 
