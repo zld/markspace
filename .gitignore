@@ -1,0 +1,13 @@
+# Go build artifacts
+/mediapack
+*.exe
+*.test
+*.out
+
+# Local demo working directories
+/.tmp/
+/out/
+
+# OS/editor noise
+.DS_Store
+*.swp
