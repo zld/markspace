@@ -97,6 +97,9 @@ type MigrationReport struct {
 	Interrupted bool
 	Stages      []string
 	OldIntact   bool
+	OldVersion  int
+	Recovered   bool
+	NewVersion  int
 	ActiveCount int
 	Active      string
 }
@@ -216,7 +219,6 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		return nil, err
 	}
 	res.Published = active
-	mig.Active = active
 	res.Elapsed = time.Since(start)
 	return res, nil
 }
@@ -231,6 +233,14 @@ func segmentIndexText(cr CodecResult) string {
 
 func runMigration(livePath, stageDir string, opts Options) (*MigrationReport, error) {
 	mig := &MigrationReport{}
+	if opts.Recover {
+		// Record the state before recovery so the report can prove the old
+		// document was complete even though it will be replaced.
+		if old, err := manifest.ReadFile(livePath); err == nil && old.Valid() == nil {
+			mig.OldIntact = true
+			mig.OldVersion = old.Version
+		}
+	}
 	mres, merr := migrate.Run(migrate.Options{
 		Source: livePath, StagingDir: stageDir,
 		Target: manifest.Version, InterruptAfter: opts.InterruptAfter,
@@ -254,7 +264,13 @@ func runMigration(livePath, stageDir string, opts Options) (*MigrationReport, er
 			if err := manifest.WriteFile(livePath, mres.Final, 0o644); err != nil {
 				return mig, err
 			}
-			mig.ActiveCount = 1
+			active, err := countActiveManifests(filepath.Dir(livePath))
+			if err != nil {
+				return mig, err
+			}
+			mig.Recovered = true
+			mig.NewVersion = mres.Final.Version
+			mig.ActiveCount = active
 			mig.Active = filepath.Base(livePath)
 		}
 		return mig, nil
@@ -291,6 +307,8 @@ func runMigration(livePath, stageDir string, opts Options) (*MigrationReport, er
 	if err != nil {
 		return mig, err
 	}
+	mig.Recovered = true
+	mig.NewVersion = redo.Final.Version
 	mig.ActiveCount = active
 	mig.Active = filepath.Base(livePath)
 	return mig, nil
@@ -390,9 +408,7 @@ func validateCodec(ctx context.Context, opts Options, dirs layout, name string) 
 			}
 		}
 	}
-	if opts.Measure {
-		out.Corrupt = probeCorrupt(ctx, opts, dirs, kind, raw)
-	}
+	out.Corrupt = probeCorrupt(ctx, opts, dirs, kind, raw)
 
 	mp4Path := filepath.Join(dirs.input, kind.String()+".mp4")
 	cfile, err := container.ParseFile(mp4Path, container.Limit{})
@@ -624,6 +640,14 @@ func probeCorrupt(ctx context.Context, opts Options, dirs layout, kind codec.Kin
 		}
 		rep.Code = fe.Code
 		rep.Detail = fe.Detail
+		return rep
+	}
+	if !opts.Measure {
+		// Parsing succeeded, so the flip is inside payload bytes. Without a
+		// decoder the best attribution is the byte itself; the code says the
+		// offset is where the input first diverges.
+		rep.Code = fault.CodeDecodeFailed
+		rep.Detail = fmt.Sprintf("byte at offset %d lies inside unit payload; decode skipped", opts.CorruptAt)
 		return rep
 	}
 	// The flip is inside payload: prove the decode diverges and name the frame.

@@ -144,9 +144,9 @@ func printFailure(stdout, stderr io.Writer, res *pipeline.Result, err error) {
 			}
 		}
 		if res.Migration != nil {
-			fmt.Fprintf(stdout, "migration stages=%v interrupted=%v old-intact=%v active-versions=%d\n",
-				res.Migration.Stages, res.Migration.Interrupted,
-				res.Migration.OldIntact, res.Migration.ActiveCount)
+			m := res.Migration
+			fmt.Fprintf(stdout, "migration stages=%v interrupted=%v old-intact=%v old-version=v%d recovered=%v active-versions=%d\n",
+				m.Stages, m.Interrupted, m.OldIntact, m.OldVersion, m.Recovered, m.ActiveCount)
 		}
 	}
 	fe, ok := fault.From(err)
@@ -169,8 +169,8 @@ func printSuccess(stdout io.Writer, res *pipeline.Result) {
 	}
 	if res.Migration != nil {
 		m := res.Migration
-		fmt.Fprintf(stdout, "migration stages=%v interrupted=%v old-intact=%v active-versions=%d active=%s\n",
-			m.Stages, m.Interrupted, m.OldIntact, m.ActiveCount, m.Active)
+		fmt.Fprintf(stdout, "migration stages=%v interrupted=%v old-intact=%v old-version=v%d recovered=%v new-version=v%d active-versions=%d active=%s\n",
+			m.Stages, m.Interrupted, m.OldIntact, m.OldVersion, m.Recovered, m.NewVersion, m.ActiveCount, m.Active)
 	}
 	fmt.Fprintf(stdout, "policy %s\n", res.Policy)
 	fmt.Fprintf(stdout, "published active=%s elapsed=%s\n", res.Published, res.Elapsed)
