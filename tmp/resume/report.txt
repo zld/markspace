@@ -1,0 +1,10 @@
+sample_id=sample-1 total_events=8 mapped_events=8 total_blocks=4 committed_blocks=4 duplicate_blocks=0 quarantined_blocks=0 pending_blocks=0 volume_bytes=768
+row sample_id=sample-1 source_samples=[0,24) output_samples=[0,24) time_error_samples=0 byte_offset=44 failure_code="" sha256=334fb6e86fa151f9203792486936c137a45ab7c79ff88c744ce222abb03862d2
+row sample_id=sample-1 source_samples=[0,24) output_samples=[0,24) time_error_samples=0 byte_offset=44 failure_code="" sha256=334fb6e86fa151f9203792486936c137a45ab7c79ff88c744ce222abb03862d2
+row sample_id=sample-1 source_samples=[24,48) output_samples=[24,48) time_error_samples=0 byte_offset=236 failure_code="" sha256=49226b0c918c2eff1db0841231116e36c73fd7ae6e6912a1e8f9ee71ceb68b9b
+row sample_id=sample-1 source_samples=[24,48) output_samples=[24,48) time_error_samples=0 byte_offset=236 failure_code="" sha256=49226b0c918c2eff1db0841231116e36c73fd7ae6e6912a1e8f9ee71ceb68b9b
+row sample_id=sample-1 source_samples=[48,72) output_samples=[48,72) time_error_samples=0 byte_offset=428 failure_code="" sha256=4e9b1038de68abef6d46fa5ac53a9679757bd1a0c827959e914cb7b45947904b
+row sample_id=sample-1 source_samples=[48,72) output_samples=[48,72) time_error_samples=0 byte_offset=428 failure_code="" sha256=4e9b1038de68abef6d46fa5ac53a9679757bd1a0c827959e914cb7b45947904b
+row sample_id=sample-1 source_samples=[72,96) output_samples=[72,96) time_error_samples=0 byte_offset=620 failure_code="" sha256=dddc32b9e823ef76fae58e7c49acb2f2d11a869edd1c7786e1a6da24ae883360
+row sample_id=sample-1 source_samples=[72,96) output_samples=[72,96) time_error_samples=0 byte_offset=620 failure_code="" sha256=dddc32b9e823ef76fae58e7c49acb2f2d11a869edd1c7786e1a6da24ae883360
+summary=8af0ac3a1afbc3690e59f01d14b0852bf5d7f5e5b085e8aace82910f9fd35072

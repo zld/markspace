@@ -1,0 +1,142 @@
+{
+  "sample_id": "sample-7",
+  "rows": [
+    {
+      "sample_id": "sample-7",
+      "source_samples": [
+        0,
+        24
+      ],
+      "output_samples": [
+        0,
+        24
+      ],
+      "time_error_samples": 0,
+      "byte_offset": 44,
+      "sha256": "c3e49e418f4f85cafcd2e8a2a7fdaa626b9e37ba3c914174fdce93a1db0bea6d",
+      "status": "committed",
+      "failure_offset": -1
+    },
+    {
+      "sample_id": "sample-7",
+      "source_samples": [
+        0,
+        24
+      ],
+      "output_samples": [
+        0,
+        24
+      ],
+      "time_error_samples": 0,
+      "byte_offset": 44,
+      "sha256": "c3e49e418f4f85cafcd2e8a2a7fdaa626b9e37ba3c914174fdce93a1db0bea6d",
+      "status": "committed",
+      "failure_offset": -1
+    },
+    {
+      "sample_id": "sample-7",
+      "source_samples": [
+        24,
+        48
+      ],
+      "output_samples": [
+        24,
+        48
+      ],
+      "time_error_samples": 0,
+      "byte_offset": 236,
+      "sha256": "98a173226bdc844e9322476ad9806f5ccdda9cc581642c5cafc3f757cafe3113",
+      "status": "committed",
+      "failure_offset": -1
+    },
+    {
+      "sample_id": "sample-7",
+      "source_samples": [
+        24,
+        48
+      ],
+      "output_samples": [
+        24,
+        48
+      ],
+      "time_error_samples": 0,
+      "byte_offset": 236,
+      "sha256": "98a173226bdc844e9322476ad9806f5ccdda9cc581642c5cafc3f757cafe3113",
+      "status": "committed",
+      "failure_offset": -1
+    },
+    {
+      "sample_id": "sample-7",
+      "source_samples": [
+        48,
+        72
+      ],
+      "output_samples": [
+        48,
+        72
+      ],
+      "time_error_samples": 0,
+      "byte_offset": 428,
+      "sha256": "d3fa61527b2f49a1d15a97b0bc7e30740bc91905fc23bdd85f2c752eea00c726",
+      "status": "committed",
+      "failure_offset": -1
+    },
+    {
+      "sample_id": "sample-7",
+      "source_samples": [
+        48,
+        72
+      ],
+      "output_samples": [
+        48,
+        72
+      ],
+      "time_error_samples": 0,
+      "byte_offset": 428,
+      "sha256": "d3fa61527b2f49a1d15a97b0bc7e30740bc91905fc23bdd85f2c752eea00c726",
+      "status": "committed",
+      "failure_offset": -1
+    },
+    {
+      "sample_id": "sample-7",
+      "source_samples": [
+        72,
+        96
+      ],
+      "output_samples": [
+        72,
+        96
+      ],
+      "time_error_samples": 0,
+      "byte_offset": 620,
+      "sha256": "87d578de6e0104c76f28746b3a2ea0d47f708857a6eded3656a533c6fbec7dbb",
+      "status": "committed",
+      "failure_offset": -1
+    },
+    {
+      "sample_id": "sample-7",
+      "source_samples": [
+        72,
+        96
+      ],
+      "output_samples": [
+        72,
+        96
+      ],
+      "time_error_samples": 0,
+      "byte_offset": 620,
+      "sha256": "87d578de6e0104c76f28746b3a2ea0d47f708857a6eded3656a533c6fbec7dbb",
+      "status": "committed",
+      "failure_offset": -1
+    }
+  ],
+  "total_events": 8,
+  "mapped_events": 8,
+  "total_blocks": 4,
+  "committed_blocks": 4,
+  "duplicate_blocks": 0,
+  "quarantined_blocks": 0,
+  "pending_blocks": 0,
+  "volume_bytes": 768,
+  "summary": "cc1788433da95e5236a0f601ed196dbdc891f95e4bbb20fe8abf9faf3311443f"
+}
