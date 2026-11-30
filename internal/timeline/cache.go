@@ -58,22 +58,26 @@ func (c *Cache) Get(path string) (*CacheEntry, bool) {
 func (c *Cache) Invalidate(path string) { delete(c.entries, path) }
 
 // Check applies the three-scope invalidation matrix and returns the reason
-// the cache cannot be reused (nil means a hit). Only the metadata scope can
-// invalidate the cache without touching the index.
+// the cache cannot be reused (nil means a hit). The cache stores rendered
+// output keyed by material parameters, so it responds to wholesale
+// replacement and metadata changes but not to container-only reframing.
 func (c *Cache) Check(path string, now Fingerprint) *CacheInvalidation {
 	e, ok := c.entries[path]
 	if !ok {
 		return &CacheInvalidation{Path: path, Reason: ReasonCacheAbsent, After: now}
 	}
+	old := e.Finger
 	switch {
-	case e.Finger.File != now.File:
-		return &CacheInvalidation{Path: path, Reason: ReasonFileReplaced, Before: e.Finger, After: now}
-	case e.Finger.Metadata != now.Metadata:
-		return &CacheInvalidation{Path: path, Reason: ReasonMetadataChanged, Before: e.Finger, After: now}
-	case e.Finger.Container != now.Container:
-		// Container changes invalidate the index first; a surviving cache row
-		// is still unsafe because block offsets moved.
-		return &CacheInvalidation{Path: path, Reason: ReasonContainerChanged, Before: e.Finger, After: now}
+	case old.Metadata != now.Metadata:
+		// Rendered parameters are stale; framing changes are irrelevant to a
+		// cache row keyed by material parameters.
+		return &CacheInvalidation{Path: path, Reason: ReasonMetadataChanged, Before: old, After: now}
+	case old.Container != now.Container:
+		// Reframing only: the index rebuilds but the cached rendering survives.
+		return nil
+	case old.File != now.File:
+		// Bytes changed with identical logical scopes: a same-path replacement.
+		return &CacheInvalidation{Path: path, Reason: ReasonFileReplaced, Before: old, After: now}
 	}
 	return nil
 }

@@ -40,6 +40,16 @@ type BlockEvent struct {
 	Duplicate bool
 }
 
+// FrameRecord captures the structural framing of one element, independent of
+// its payload. It backs the container fingerprint: reframing (e.g. an
+// unknown-length segment) changes these records even when data is identical.
+type FrameRecord struct {
+	ID          uint32
+	HeaderOff   int64
+	Size        uint64
+	UnknownSize bool
+}
+
 // Document is the parser output: metadata plus ordered block events.
 type Document struct {
 	TimecodeScale   uint64 // nanoseconds per tick (Matroska TimestampScale)
@@ -51,6 +61,7 @@ type Document struct {
 	ContainerFinger string
 	Tracks          []TrackInfo
 	Events          []BlockEvent
+	Framing         []FrameRecord
 	Recovered       []MediaError // isolated, non-fatal problems
 }
 
@@ -90,6 +101,11 @@ func ParseDocument(data []byte, budget int64) (*Document, *MediaError) {
 		seq     = map[uint64]int{}
 	)
 	merr := r.Parse(func(el *Element, _ int, path Path) *MediaError {
+		// Record structural framing for every element before any branching.
+		doc.Framing = append(doc.Framing, FrameRecord{
+			ID: el.ID, HeaderOff: el.HeaderOff, Size: el.Size,
+			UnknownSize: el.UnknownSize,
+		})
 		// Flush a completed TrackEntry before handling any element that is
 		// not nested inside one (depth-first delivery guarantees ordering).
 		if track != nil && !pathHas(path, IDTrackEntry) {
@@ -103,6 +119,11 @@ func ParseDocument(data []byte, budget int64) (*Document, *MediaError) {
 			}
 			return nil
 		case IDTrackEntry:
+			// A new TrackEntry closes the previous one even though both paths
+			// contain the TrackEntry ID.
+			if track != nil {
+				doc.Tracks = append(doc.Tracks, *track)
+			}
 			track = &TrackInfo{HeaderOff: el.HeaderOff, Rate: 8000, Channels: 1, BitDepth: 16}
 			return nil
 		}

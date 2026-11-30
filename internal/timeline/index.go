@@ -60,17 +60,28 @@ type IndexInvalidation struct {
 }
 
 // CheckIndex decides whether a cached index is still valid against freshly
-// computed fingerprints. The container fingerprint governs the index because
-// offsets and block envelopes belong to the framing layer.
+// computed fingerprints. The index maps offsets and block envelopes, so any
+// framing (container) change invalidates it; a same-path replacement does as
+// well. Metadata-only edits leave the framing index reusable.
 func CheckIndex(idx *Index, now Fingerprint) *IndexInvalidation {
 	if idx == nil {
 		return &IndexInvalidation{Reason: ReasonIndexAbsent, After: now}
 	}
-	if idx.Finger.File != now.File {
-		return &IndexInvalidation{Reason: ReasonFileReplaced, Before: idx.Finger, After: now}
-	}
-	if idx.Finger.Container != now.Container {
-		return &IndexInvalidation{Reason: ReasonContainerChanged, Before: idx.Finger, After: now}
+	old := idx.Finger
+	switch {
+	case old.Container != now.Container:
+		// Framing moved. The container fingerprint alone distinguishes a
+		// reframing from a metadata edit; a simultaneous metadata change is
+		// still reported through the framing reason for the index, since the
+		// index's offsets are stale either way.
+		return &IndexInvalidation{Reason: ReasonContainerChanged, Before: old, After: now}
+	case old.Metadata != now.Metadata:
+		// Descriptive scope changed but framing is intact: index survives.
+		return nil
+	case old.File != now.File:
+		// Bytes changed with identical logical scopes: a same-path replacement
+		// whose new framing happens to match the old one.
+		return &IndexInvalidation{Reason: ReasonFileReplaced, Before: old, After: now}
 	}
 	return nil
 }

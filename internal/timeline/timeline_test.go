@@ -78,17 +78,22 @@ func TestIndexInvalidationMatrix(t *testing.T) {
 	if iv := CheckIndex(idx, base); iv != nil {
 		t.Fatalf("unchanged material must not invalidate: %+v", iv)
 	}
-	// Metadata-only change: index (framing) stays reusable.
+	// Metadata-only edit (same raw bytes framing-wise): index stays reusable.
 	if iv := CheckIndex(idx, finger("f1", "c1", "m2")); iv != nil {
 		t.Fatalf("metadata change must not invalidate index: %+v", iv)
 	}
-	// Container change: index invalidated with the dedicated reason.
-	if iv := CheckIndex(idx, finger("f1", "c2", "m1")); iv == nil || iv.Reason != ReasonContainerChanged {
+	// Container change only: index invalidated with the framing reason.
+	if iv := CheckIndex(idx, finger("f2", "c2", "m1")); iv == nil || iv.Reason != ReasonContainerChanged {
 		t.Fatalf("container change: %+v", iv)
 	}
-	// Same-path replacement: file summary change invalidates the index.
-	if iv := CheckIndex(idx, finger("f2", "c1", "m1")); iv == nil || iv.Reason != ReasonFileReplaced {
-		t.Fatalf("file replacement: %+v", iv)
+	// Both logical scopes changed: the index reports the framing reason since
+	// its offsets are stale; the cache separately reports metadata staleness.
+	if iv := CheckIndex(idx, finger("f3", "c3", "m3")); iv == nil || iv.Reason != ReasonContainerChanged {
+		t.Fatalf("replacement index reason: %+v", iv)
+	}
+	// Raw bytes changed but scopes identical: still a replacement for the index.
+	if iv := CheckIndex(idx, finger("f9", "c1", "m1")); iv == nil || iv.Reason != ReasonFileReplaced {
+		t.Fatalf("byte-only replacement: %+v", iv)
 	}
 	if iv := CheckIndex(nil, base); iv == nil || iv.Reason != ReasonIndexAbsent {
 		t.Fatalf("missing index: %+v", iv)
@@ -103,14 +108,17 @@ func TestCacheInvalidationMatrix(t *testing.T) {
 	if iv := c.Check("/x.webm", base); iv != nil {
 		t.Fatalf("unchanged material should hit: %+v", iv)
 	}
+	// Metadata-only: cache invalidated, framing index would survive.
 	if iv := c.Check("/x.webm", finger("f1", "c1", "m2")); iv == nil || iv.Reason != ReasonMetadataChanged {
 		t.Fatalf("metadata-only: %+v", iv)
 	}
-	if iv := c.Check("/x.webm", finger("f1", "c2", "m1")); iv == nil || iv.Reason != ReasonContainerChanged {
-		t.Fatalf("container change: %+v", iv)
+	// Container-only change: cache stays reusable.
+	if iv := c.Check("/x.webm", finger("f2", "c2", "m1")); iv != nil {
+		t.Fatalf("container-only change must keep cache reusable: %+v", iv)
 	}
-	if iv := c.Check("/x.webm", finger("f2", "c1", "m1")); iv == nil || iv.Reason != ReasonFileReplaced {
-		t.Fatalf("replacement: %+v", iv)
+	// Both scopes changed: metadata staleness invalidates the cache.
+	if iv := c.Check("/x.webm", finger("f3", "c3", "m3")); iv == nil || iv.Reason != ReasonMetadataChanged {
+		t.Fatalf("replacement cache reason: %+v", iv)
 	}
 	if iv := c.Check("/missing.webm", base); iv == nil || iv.Reason != ReasonCacheAbsent {
 		t.Fatalf("absent entry: %+v", iv)
@@ -122,10 +130,13 @@ func TestEvaluateReportsBothScopes(t *testing.T) {
 	base := finger("f1", "c1", "m1")
 	idx := BuildIndex("/x.webm", base, nil, nil)
 
-	// Same-path replacement invalidates both.
+	// Wholesale replacement: framing invalidates the index; no cache exists.
 	d := Evaluate(c, idx, "/x.webm", finger("f2", "c2", "m2"))
-	if d.IndexReason != ReasonFileReplaced || d.CacheReason != ReasonCacheAbsent {
-		t.Fatalf("replacement decision=%+v", d)
+	if d.IndexReason != ReasonContainerChanged {
+		t.Fatalf("replacement index decision=%+v", d)
+	}
+	if d.CacheReason != ReasonCacheAbsent {
+		t.Fatalf("replacement cache decision=%+v", d)
 	}
 
 	c.Put("/x.webm", &CacheEntry{Finger: base})
@@ -134,9 +145,9 @@ func TestEvaluateReportsBothScopes(t *testing.T) {
 	if d.IndexReason != "" || d.CacheReason != ReasonMetadataChanged {
 		t.Fatalf("metadata decision=%+v", d)
 	}
-	// Container change: index invalidated, cache reports the framing reason.
-	d = Evaluate(c, idx, "/x.webm", finger("f1", "c9", "m1"))
-	if d.IndexReason != ReasonContainerChanged || d.CacheReason != ReasonContainerChanged {
+	// Container-only change: index invalidated, cache remains reusable.
+	d = Evaluate(c, idx, "/x.webm", finger("f5", "c9", "m1"))
+	if d.IndexReason != ReasonContainerChanged || d.CacheReason != "" {
 		t.Fatalf("container decision=%+v", d)
 	}
 }
