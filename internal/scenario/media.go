@@ -281,6 +281,13 @@ func (r *run) commit(sources []manifest.Source, plan *align.Plan, drifts []manif
 	if err != nil {
 		return err
 	}
+	r.res.ResumedSegments = state.Committed
+	// The first uncommitted segment (0-based) at which an injected
+	// interruption stops the run.
+	crashAt := -1
+	if r.opts.CrashAfterSegments > 0 {
+		crashAt = r.opts.CrashAfterSegments
+	}
 	store, err := cache.Open(pathFor(r.opts.OutDir, "cache"))
 	if err != nil {
 		return err
@@ -319,6 +326,12 @@ func (r *run) commit(sources []manifest.Source, plan *align.Plan, drifts []manif
 			return err
 		}
 		newCommits++
+		if newCommits == crashAt {
+			// Simulated interruption: the committed prefix is durable and
+			// a resumed run will continue from it.
+			return mserr.New(mserr.Internal, "scenario.commit",
+				"simulated interruption after %d committed segments", newCommits)
+		}
 		segEntries = append(segEntries, manifest.Segment{
 			Number: num, Start: cs.Start, End: cs.End,
 			Duration: cs.End - cs.Start, Renditions: rends,
@@ -328,7 +341,6 @@ func (r *run) commit(sources []manifest.Source, plan *align.Plan, drifts []manif
 	// ever re-committed. newCommits counts legitimate work; DuplicateSegments
 	// stays at its zero value unless a rebuild of a committed segment were
 	// ever attempted, which the checkpoint's append guard would reject.
-	_ = newCommits
 	doc, err := manifest.Build(clock.Canonical.TicksPerSecond, sources, segEntries, drifts, nil)
 	if err != nil {
 		return err
@@ -506,10 +518,29 @@ func (r *run) loss() error {
 	if err != nil {
 		return r.fail(err)
 	}
-	if _, err := fixture.WriteRTP(r.opts.OutDir, "audio-64k.rtp", stream); err != nil {
+	path, err := fixture.WriteRTP(r.opts.OutDir, "audio-64k.rtp", stream)
+	if err != nil {
 		return r.fail(err)
 	}
-	delivered := stream.DeliveredPackets()
+	// Parse the delivered file back through pion/rtp so the window consumes
+	// the real wire format, in the shuffled on-disk order.
+	onDisk, err := fixture.ReadRTP(path)
+	if err != nil {
+		return r.fail(err)
+	}
+	offsets := make(map[uint16]int64, len(stream.Packets))
+	payloads := make(map[uint16][]byte, len(stream.Packets))
+	for _, p := range stream.Packets {
+		offsets[p.Seq] = p.Offset
+		payloads[p.Seq] = p.Payload
+	}
+	delivered := make([]fixture.RTPPacket, 0, len(onDisk))
+	for _, p := range onDisk {
+		delivered = append(delivered, fixture.RTPPacket{
+			Seq: p.SequenceNumber, Timestamp: p.Timestamp,
+			Offset: offsets[p.SequenceNumber], Payload: p.Payload, Marker: p.Marker,
+		})
+	}
 	missing := stream.MissingSeqs()
 	r.res.Packets = len(delivered)
 	r.res.MissingPackets = len(missing)
@@ -525,13 +556,16 @@ func (r *run) loss() error {
 			return r.fail(err)
 		}
 	}
-	// Recovery copies arrive before the flush, so the window can place them
-	// in sequence rather than after the stream has moved past them.
+	// Recovery copies arrive as a second, complete stream, fed before the
+	// final flush. A copy whose position has already been forced past by
+	// the window counts as unrecovered rather than being silently accepted.
 	for _, p := range stream.Packets {
 		if p.Delivered {
 			continue
 		}
-		_ = win.Push(toRTP(p))
+		if err := win.Push(toRTP(p)); err != nil {
+			return r.fail(err)
+		}
 	}
 	out, _ := win.Flush()
 	emitted := make(map[uint16]struct{}, len(out))

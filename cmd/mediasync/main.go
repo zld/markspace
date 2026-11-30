@@ -32,6 +32,8 @@ func run(args []string) int {
 		return runDemo(args[1:])
 	case "sample":
 		return runSample(args[1:])
+	case "fixtures":
+		return runFixtures(args[1:])
 	case "version":
 		fmt.Println("mediasync 1")
 		return 0
@@ -51,6 +53,7 @@ func usage(w *os.File) {
 usage:
   mediasync demo   [flags]   combined acceptance run (default)
   mediasync sample [flags]   run one named failure or success sample
+  mediasync fixtures [flags] write every generated sample under --out
 
 demo flags:
   --seed N        deterministic seed (default 7)
@@ -67,6 +70,8 @@ The demo writes generated inputs, cache and manifest under --out and prints
 one JSON object to stdout. It exits 0 when the clean and loss samples succeed.
 The sample command exits 0 when its scenario behaves as designed (success
 samples succeed, failure samples fail with located errors).
+The fixtures command writes the wrap, drift, VFR, jitter/loss, truncated and
+overlap samples under --out and prints one JSON summary line.
 `)
 }
 
@@ -229,3 +234,30 @@ func validateCommon(f *commonFlags) int {
 }
 
 var _ = mserr.New
+
+// runFixtures writes every generated sample and prints a JSON summary.
+func runFixtures(args []string) int {
+	fs := flag.NewFlagSet("fixtures", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	var f commonFlags
+	bindCommon(fs, &f)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if f.out == "" {
+		fmt.Fprintln(os.Stderr, "mediasync: --out is required")
+		return 2
+	}
+	stop, _ := installSignals()
+	defer stop()
+	sum, err := scenario.WriteFixtures(f.out, f.seed)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "mediasync: fixtures: %v\n", err)
+		return 1
+	}
+	if err := newEncoder(f.indent).Encode(sum); err != nil {
+		fmt.Fprintf(os.Stderr, "mediasync: encode: %v\n", err)
+		return 1
+	}
+	return 0
+}

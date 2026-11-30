@@ -52,9 +52,19 @@ type Checkpoint struct {
 const checkpointVersion = 1
 
 // Store persists one checkpoint file atomically.
+//
+// Writes go through a temp file and a rename, which is crash-consistent at the
+// process level: a reader never observes a half-written checkpoint. Durable
+// additionally fsyncs before the rename to survive a power loss, at a
+// significant throughput cost on macOS; the pipeline leaves it off because the
+// resume guarantee only needs process-crash consistency.
 type Store struct {
-	path string
+	path    string
+	durable bool
 }
+
+// SetDurable enables or disables fsync before rename.
+func (s *Store) SetDurable(v bool) { s.durable = v }
 
 // OpenCheckpoint validates a checkpoint path and returns a store.
 func OpenCheckpoint(path string) (*Store, error) {
@@ -139,10 +149,12 @@ func (s *Store) Save(cp *Checkpoint) error {
 		os.Remove(name)
 		return mserr.New(mserr.CheckpointInvalid, "pipeline.save", "write: %v", err)
 	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		os.Remove(name)
-		return mserr.New(mserr.CheckpointInvalid, "pipeline.save", "sync: %v", err)
+	if s.durable {
+		if err := tmp.Sync(); err != nil {
+			tmp.Close()
+			os.Remove(name)
+			return mserr.New(mserr.CheckpointInvalid, "pipeline.save", "sync: %v", err)
+		}
 	}
 	if err := tmp.Close(); err != nil {
 		os.Remove(name)

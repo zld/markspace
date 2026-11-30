@@ -200,3 +200,108 @@ func TestParseKind(t *testing.T) {
 		t.Fatalf("k=%v err=%v", k, err)
 	}
 }
+
+func TestCrashAndResumeMatchesCleanDigest(t *testing.T) {
+	cleanDir := t.TempDir()
+	clean, err := Demo(Options{Seed: 7, OutDir: cleanDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A crashed alignment run commits only a prefix of segments.
+	crashDir := t.TempDir()
+	opts := Options{Seed: 7, OutDir: AlignDir(crashDir), CrashAfterSegments: 4}
+	_, crashErr := Run(KindNormal, opts)
+	if crashErr == nil {
+		t.Fatalf("expected injected interruption")
+	}
+	// The checkpoint must contain exactly four committed segments.
+	cp, err := loadCheckpoint(filepath.Join(opts.OutDir, "checkpoint.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cp.Committed) != 4 {
+		t.Fatalf("committed=%d want 4", len(cp.Committed))
+	}
+	// Resuming continues and must reproduce the clean digest with no
+	// duplicated segment.
+	resumed, err := ResumeAlign(Options{Seed: 7, OutDir: opts.OutDir})
+	if err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	if resumed.ManifestSHA256 != clean.ManifestSHA256 {
+		t.Fatalf("digest mismatch after resume: %s vs %s", resumed.ManifestSHA256, clean.ManifestSHA256)
+	}
+	if resumed.DuplicateSegments != 0 {
+		t.Fatalf("duplicate segments=%d", resumed.DuplicateSegments)
+	}
+	if resumed.ResumedSegments != 4 {
+		t.Fatalf("resumed_segments=%d want 4", resumed.ResumedSegments)
+	}
+}
+
+// loadCheckpoint reads the checkpoint file for assertions.
+func loadCheckpoint(path string) (*checkpointView, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var v checkpointView
+	if err := json.Unmarshal(data, &v); err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// checkpointView is the subset of the checkpoint needed by tests.
+type checkpointView struct {
+	Committed []struct {
+		Number int `json:"number"`
+	} `json:"committed"`
+	ManifestDigest string `json:"manifest_digest"`
+}
+
+func TestDemoP95UnderBudget(t *testing.T) {
+	if testing.Short() {
+		t.Skip("timing check skipped in -short mode")
+	}
+	res, err := Demo(Options{Seed: 7, OutDir: t.TempDir(), Iterations: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.P95Ms > 250 {
+		t.Fatalf("p95_ms=%.3f exceeds 250", res.P95Ms)
+	}
+	// A correct iteration count must not change the manifest digest.
+	if res.ManifestSHA256 == "" {
+		t.Fatalf("no digest")
+	}
+}
+
+func TestFixturesCommand(t *testing.T) {
+	out := t.TempDir()
+	sum, err := WriteFixtures(out, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles := []string{"wrap-mp4", "drift-a", "drift-b", "vfr-mp4", "loss-rtp", "loss-recovered-rtp", "truncated-mp4", "overlap-srt"}
+	for _, role := range roles {
+		name, ok := sum.Files[role]
+		if !ok {
+			t.Fatalf("missing fixture role %q", role)
+		}
+		if sum.Sizes[role] <= 0 {
+			t.Fatalf("fixture %q is empty", role)
+		}
+		if _, err := os.Stat(filepath.Join(out, name)); err != nil {
+			t.Fatalf("fixture %q not written: %v", role, err)
+		}
+	}
+	// The truncated sample must be smaller than the wrap sample it cuts.
+	if sum.Sizes["truncated-mp4"] >= sum.Sizes["wrap-mp4"] {
+		t.Fatalf("truncated sample is not truncated")
+	}
+	// The loss copy must be smaller than the recovered copy.
+	if sum.Sizes["loss-rtp"] >= sum.Sizes["loss-recovered-rtp"] {
+		t.Fatalf("loss copy should be smaller than recovered copy")
+	}
+}

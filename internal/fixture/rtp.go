@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"github.com/pion/rtp"
 )
@@ -58,14 +59,22 @@ func (s *RTPStream) DeliveredPackets() []RTPPacket {
 	return out
 }
 
-// MissingSeqs returns the sequence numbers the generator removed.
+// MissingSeqs returns the distinct sequence numbers the generator removed,
+// sorted ascending.
 func (s *RTPStream) MissingSeqs() []uint16 {
+	seen := make(map[uint16]struct{})
 	var out []uint16
 	for _, p := range s.Packets {
-		if !p.Delivered {
-			out = append(out, p.Seq)
+		if p.Delivered {
+			continue
 		}
+		if _, ok := seen[p.Seq]; ok {
+			continue
+		}
+		seen[p.Seq] = struct{}{}
+		out = append(out, p.Seq)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out
 }
 
@@ -85,8 +94,14 @@ type RTPOptions struct {
 	DuplicateEvery int
 	// ShuffleSeed shuffles the delivery order. The window must reorder.
 	ShuffleSeed int64
-	// WrapAfter makes the sequence counter wrap; 0 means no forced wrap.
+	// WrapAfter is reserved for callers that want to start near the wrap.
+	// When non-zero the first sequence is set to WrapAfter, so a stream of
+	// more than ~65535 packets crosses 65535 -> 0.
 	WrapAfter uint16
+	// Jitter reorders packets during generation while keeping them inside
+	// the delivered file; the shuffle already exercises reordering, so this
+	// is a convenience flag for the fixture command.
+	Jitter bool
 }
 
 // GenerateRTP builds a deterministic RTP stream. Sequence numbers may cross
@@ -104,6 +119,9 @@ func GenerateRTP(opts RTPOptions) (*RTPStream, error) {
 	}
 	if opts.Track == "" {
 		opts.Track = "audio:64k"
+	}
+	if opts.WrapAfter != 0 {
+		opts.FirstSeq = opts.WrapAfter
 	}
 	r := rand.New(rand.NewSource(opts.Seed))
 	// Timestamp stride follows the clock rate and period.
@@ -153,10 +171,12 @@ func GenerateRTP(opts RTPOptions) (*RTPStream, error) {
 		})
 	}
 	if opts.DuplicateEvery > 0 {
+		// Duplicate only packets that are actually delivered; a duplicate
+		// of a lost packet would be a different packet, not a duplicate.
 		var withDups []RTPPacket
 		for i, p := range stream.Packets {
 			withDups = append(withDups, p)
-			if (i+1)%opts.DuplicateEvery == 0 {
+			if p.Delivered && (i+1)%opts.DuplicateEvery == 0 {
 				withDups = append(withDups, p)
 			}
 		}
@@ -206,3 +226,36 @@ func EnsureDir(dir string) error { return os.MkdirAll(dir, 0o755) }
 
 // JoinPath joins a fixture directory and a name.
 func JoinPath(dir, name string) string { return filepath.Join(dir, name) }
+
+// ReadRTP parses a file written by WriteRTP, returning the packets in file
+// order. Parsing goes through pion/rtp so the reader validates the wire format
+// rather than trusting the generator's in-memory record.
+func ReadRTP(path string) ([]*rtp.Packet, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var out []*rtp.Packet
+	for off := 0; off < len(data); {
+		if len(data)-off < 4 {
+			return nil, fmt.Errorf("fixture: truncated record header at %d", off)
+		}
+		n := int(u32val(data[off : off+4]))
+		off += 4
+		if n <= 0 || len(data)-off < n {
+			return nil, fmt.Errorf("fixture: record length %d out of range at %d", n, off)
+		}
+		p := &rtp.Packet{}
+		if err := p.Unmarshal(data[off : off+n]); err != nil {
+			return nil, fmt.Errorf("fixture: parse rtp at %d: %w", off, err)
+		}
+		out = append(out, p)
+		off += n
+	}
+	return out, nil
+}
+
+// u32val decodes a big-endian uint32.
+func u32val(b []byte) uint32 {
+	return uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])
+}

@@ -35,10 +35,18 @@ type Meta struct {
 	MediaType string `json:"media_type"`
 }
 
-// Store is a directory-backed content-addressed cache.
+// Store is a directory-backed content-addressed cache. Writes use a temp file
+// and a rename, so a reader never sees a partial object. Durable additionally
+// fsyncs before the rename to survive a power loss; it is off by default
+// because the resume guarantee only needs process-crash consistency and fsync
+// dominates runtime on macOS.
 type Store struct {
-	dir string
+	dir     string
+	durable bool
 }
+
+// SetDurable enables or disables fsync before rename.
+func (s *Store) SetDurable(v bool) { s.durable = v }
 
 // Open creates the cache directory if needed.
 func Open(dir string) (*Store, error) {
@@ -148,10 +156,12 @@ func (s *Store) Put(source, mediaType string, data []byte) (Meta, error) {
 		os.Remove(tmpName)
 		return Meta{}, mserr.New(mserr.CacheCorrupt, "cache.put", "write: %v", err)
 	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return Meta{}, mserr.New(mserr.CacheCorrupt, "cache.put", "sync: %v", err)
+	if s.durable {
+		if err := tmp.Sync(); err != nil {
+			tmp.Close()
+			os.Remove(tmpName)
+			return Meta{}, mserr.New(mserr.CacheCorrupt, "cache.put", "sync: %v", err)
+		}
 	}
 	if err := tmp.Close(); err != nil {
 		os.Remove(tmpName)
@@ -165,7 +175,7 @@ func (s *Store) Put(source, mediaType string, data []byte) (Meta, error) {
 	if err != nil {
 		return Meta{}, mserr.New(mserr.Internal, "cache.put", "marshal meta: %v", err)
 	}
-	if err := writeFileAtomic(s.metaPath(k), metaBytes); err != nil {
+	if err := writeFileAtomic(s.metaPath(k), metaBytes, s.durable); err != nil {
 		return Meta{}, err
 	}
 	return meta, nil
@@ -187,7 +197,7 @@ func (s *Store) remove(k string) {
 }
 
 // writeFileAtomic writes data to path through a temp file and rename.
-func writeFileAtomic(path string, data []byte) error {
+func writeFileAtomic(path string, data []byte, durable bool) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".meta-*.tmp")
 	if err != nil {
@@ -199,10 +209,12 @@ func writeFileAtomic(path string, data []byte) error {
 		os.Remove(name)
 		return mserr.New(mserr.CacheCorrupt, "cache.write", "write: %v", err)
 	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		os.Remove(name)
-		return mserr.New(mserr.CacheCorrupt, "cache.write", "sync: %v", err)
+	if durable {
+		if err := tmp.Sync(); err != nil {
+			tmp.Close()
+			os.Remove(name)
+			return mserr.New(mserr.CacheCorrupt, "cache.write", "sync: %v", err)
+		}
 	}
 	if err := tmp.Close(); err != nil {
 		os.Remove(name)

@@ -46,6 +46,10 @@ type Options struct {
 	Resume bool
 	// Iterations, when positive, repeats the run for the p95 measurement.
 	Iterations int
+	// CrashAfterSegments, when positive, simulates an interruption by
+	// failing the run after committing that many segments. The checkpoint
+	// stays on disk so a resumed run continues from there.
+	CrashAfterSegments int
 }
 
 // Result is the JSON record printed by the demo command. The fields named in
@@ -84,6 +88,9 @@ type Result struct {
 	MissingPackets int `json:"missing_packets"`
 	// OutDir is where artifacts were written.
 	OutDir string `json:"out_dir"`
+	// ResumedSegments is how many segments a resumed run reused from the
+	// checkpoint without rebuilding.
+	ResumedSegments int `json:"resumed_segments"`
 }
 
 // Demo runs the combined acceptance sample: a clean multi-rendition alignment
