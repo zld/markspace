@@ -1,0 +1,7 @@
+# Generated fixtures and local run state
+.tmp/
+.archive-lab/
+
+# Compiled binaries
+/archive-lab
+*.test
