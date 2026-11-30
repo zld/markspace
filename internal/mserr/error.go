@@ -302,17 +302,29 @@ func (l *List) Codes() []Code {
 	return out
 }
 
-// From returns the first *Error found while unwrapping err.
+// From returns the first *Error found while unwrapping err. A *List yields
+// its first item. It reports false when no structured error exists.
 func From(err error) (*Error, bool) {
 	for err != nil {
-		if e, ok := err.(*Error); ok {
+		switch e := err.(type) {
+		case *Error:
 			return e, true
-		}
-		u, ok := err.(interface{ Unwrap() error })
-		if !ok {
+		case *List:
+			if e == nil || len(e.Items) == 0 {
+				return nil, false
+			}
+			return e.Items[0], true
+		case interface{ Unwrap() []error }:
+			inner := e.Unwrap()
+			if len(inner) == 0 {
+				return nil, false
+			}
+			err = inner[0]
+		case interface{ Unwrap() error }:
+			err = e.Unwrap()
+		default:
 			return nil, false
 		}
-		err = u.Unwrap()
 	}
 	return nil, false
 }
