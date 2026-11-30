@@ -184,6 +184,22 @@ func classify(prev *SampleTime, cur *scan.Sample, stepNS, wrapNS, offsetNS int64
 	ssrcChanged := prev.Sample.RTPSSRC != 0 && cur.RTPSSRC != 0 && prev.Sample.RTPSSRC != cur.RTPSSRC
 	base := Correction{Track: cur.Track, Sample: cur.Index, RawNS: cur.RawNS, InputOffset: cur.InputOffset, Source: cur.Clock}
 
+	// A changed SSRC is direct evidence of a new source, even when the jump is
+	// wrap-scale: switching from a clock past 2^31 to a fresh near-zero clock
+	// otherwise looks exactly like a wrap. The switch must be classified
+	// before the wrap heuristic.
+	if ssrcChanged {
+		want := prev.CorrectedNS + stepNS
+		offsetNS = want - cur.RawNS
+		base.Kind = KindSourceSwitch
+		base.CorrectedNS = want
+		base.OffsetNS = offsetNS
+		base.Recoverable = true
+		base.Evidence = fmt.Sprintf("delta_ticks=%d; ssrc %d->%d; rebased to previous corrected end",
+			deltaTicks, prev.Sample.RTPSSRC, cur.RTPSSRC)
+		return &base, offsetNS, false
+	}
+
 	if deltaTicks < 0 && -deltaTicks > (1<<31) {
 		// Backward jump larger than half the 32-bit space: a clock wrap. Verify
 		// the unwrapped reading lands one nominal step after the previous one.
@@ -216,7 +232,7 @@ func classify(prev *SampleTime, cur *scan.Sample, stepNS, wrapNS, offsetNS int64
 	// only remaining switch evidence.
 	haveSSRC := prev.Sample.RTPSSRC != 0 && cur.RTPSSRC != 0
 	restartedClock := !haveSSRC && deltaTicks < 0 && cur.RawNS < stepNS
-	if ssrcChanged || restartedClock {
+	if restartedClock {
 		// Rebase so the segment begins one nominal step after the previous
 		// sample, preserving a monotonic output timeline.
 		want := prev.CorrectedNS + stepNS
@@ -225,13 +241,8 @@ func classify(prev *SampleTime, cur *scan.Sample, stepNS, wrapNS, offsetNS int64
 		base.CorrectedNS = want
 		base.OffsetNS = offsetNS
 		base.Recoverable = true
-		evidence := fmt.Sprintf("delta_ticks=%d", deltaTicks)
-		if ssrcChanged {
-			evidence += fmt.Sprintf("; ssrc %d->%d", prev.Sample.RTPSSRC, cur.RTPSSRC)
-		} else {
-			evidence += fmt.Sprintf("; restarted clock at %d ns", cur.RawNS)
-		}
-		base.Evidence = evidence + "; rebased to previous corrected end"
+		base.Evidence = fmt.Sprintf("delta_ticks=%d; restarted clock at %d ns; rebased to previous corrected end",
+			deltaTicks, cur.RawNS)
 		return &base, offsetNS, false
 	}
 

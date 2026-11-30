@@ -156,3 +156,27 @@ func TestLateSourceSwitchWithHighRestartValue(t *testing.T) {
 		}
 	}
 }
+
+func TestHighClockSourceSwitchNotMistakenForWrap(t *testing.T) {
+	// The old source has advanced past half the 32-bit space, so switching to
+	// a fresh clock near zero looks wrap-scale. The SSRC change is decisive.
+	samples := []scan.Sample{
+		sample(0, 3_000_000_000, 1),
+		sample(1, 3_000_003_000, 1),
+		sample(2, 500, 2),
+		sample(3, 3500, 2),
+	}
+	tr := repair.Repair(track(samples...)).TrackByID(1)
+	if tr.Stopped {
+		t.Fatalf("ssrc-evidenced switch misclassified as wrap: %v", tr.Issues)
+	}
+	var switchSeen bool
+	for _, c := range tr.Corrections {
+		if c.Kind == repair.KindSourceSwitch {
+			switchSeen = true
+		}
+	}
+	if !switchSeen {
+		t.Fatalf("no source_switch correction: %+v", tr.Corrections)
+	}
+}
