@@ -163,6 +163,17 @@ func parseAudioEntry(data []byte, entry boxHeader, tr *TrackInfo) error {
 }
 
 func parseVisualEntry(data []byte, entry boxHeader, tr *TrackInfo) error {
+	// VisualSampleEntry: 8 bytes SampleEntry, then pre_defined/reserved,
+	// pre_defined2[3], width and height.
+	w, err := readU16(data, entry.payload+8+16, entry.end)
+	if err != nil {
+		return err
+	}
+	h, err := readU16(data, entry.payload+8+18, entry.end)
+	if err != nil {
+		return err
+	}
+	tr.Width, tr.Height = w, h
 	// VisualSampleEntry fixed part ends after 78 bytes of sample entry.
 	start := entry.payload + 78
 	if start > entry.end {
@@ -234,24 +245,30 @@ func parseTraf(data []byte, traf boxHeader, frag *Fragment, mdat *Box) error {
 		case "tfhd":
 			tfhd = h
 			haveTfhd = true
-			id, err := readU32(data, h.payload+4, h.end)
+			id, defDur, defSize, defFlags, err := decodeTfhd(data, h)
 			if err != nil {
 				return err
 			}
 			tf.TrackID = id
 			tf.TfhdOffset = h.offset
+			tf.defaultDuration = defDur
+			tf.defaultSize = defSize
+			tf.defaultFlags = defFlags
 			flags := uint32(data[h.payload+1])<<16 | uint32(data[h.payload+2])<<8 | uint32(data[h.payload+3])
-			tf.setTfhdDefaults(data, h, flags)
-			if err := tf.parseBaseDataOffset(data, h, flags, frag); err != nil {
-				return err
-			}
-			return nil
+			return tf.parseBaseDataOffset(data, h, flags, frag)
 		case "tfdt":
 			tf.TfdtOffset = h.offset
-			return tf.parseTfdt(data, h)
+			base, err := decodeTfdt(data, h)
+			if err != nil {
+				return err
+			}
+			tf.BaseDecodeTime = base
+			return nil
 		case "trun":
 			tf.TrunOffsets = append(tf.TrunOffsets, h.offset)
 			return tf.parseTrun(data, h, frag)
+		case "colr":
+			return tf.parseTrafColr(data, h)
 		}
 		return nil
 	})
@@ -268,29 +285,6 @@ func parseTraf(data []byte, traf boxHeader, frag *Fragment, mdat *Box) error {
 	return nil
 }
 
-// tfhd is written once per traf; the helpers below keep parser state local.
-func (tf *TrackFragment) setTfhdDefaults(data []byte, h boxHeader, flags uint32) {
-	tf.defaultDuration, tf.defaultSize, tf.defaultFlags = 0, 0, 0
-	pos := h.payload + 8
-	if flags&0x000001 != 0 {
-		pos += 8
-	}
-	if flags&0x000002 != 0 {
-		pos += 4
-	}
-	if flags&0x000008 != 0 {
-		tf.defaultDuration = beU32(data[pos : pos+4])
-		pos += 4
-	}
-	if flags&0x000010 != 0 {
-		tf.defaultSize = beU32(data[pos : pos+4])
-	}
-	if flags&0x000020 != 0 {
-		pos += 4
-		tf.defaultFlags = beU32(data[pos : pos+4])
-	}
-}
-
 func (tf *TrackFragment) parseBaseDataOffset(data []byte, h boxHeader, flags uint32, frag *Fragment) error {
 	if flags&0x000001 != 0 {
 		v, err := readU64(data, h.payload+8, h.end)
@@ -302,26 +296,5 @@ func (tf *TrackFragment) parseBaseDataOffset(data []byte, h boxHeader, flags uin
 	}
 	// Base data offset defaults to the start of the enclosing moof.
 	tf.BaseDataOffset = frag.MoofOffset
-	return nil
-}
-
-func (tf *TrackFragment) parseTfdt(data []byte, h boxHeader) error {
-	version, err := readU8(data, h.payload, h.end)
-	if err != nil {
-		return err
-	}
-	if version == 1 {
-		v, err := readU64(data, h.payload+4, h.end)
-		if err != nil {
-			return err
-		}
-		tf.BaseDecodeTime = v
-	} else {
-		v, err := readU32(data, h.payload+4, h.end)
-		if err != nil {
-			return err
-		}
-		tf.BaseDecodeTime = uint64(v)
-	}
 	return nil
 }

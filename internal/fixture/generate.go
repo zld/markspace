@@ -11,6 +11,7 @@ import (
 	"sort"
 
 	"avcheck/internal/fault"
+	"github.com/abema/go-mp4"
 )
 
 // Color is a fixture color triple; offset zero means "no colr box".
@@ -61,7 +62,8 @@ type Spec struct {
 	FragmentColors []FragmentColor
 	// CorruptMdat shortens the final mdat payload so its trun overruns it.
 	CorruptMdat bool
-	// Timescale0 writes an mdhd with timescale 0.
+	// Timescale0 writes an mdhd with timescale 0 on the first audio track,
+	// or on the first track when there is no audio.
 	Timescale0 bool
 }
 
@@ -74,6 +76,9 @@ type Result struct {
 	CorruptFragments   int      `json:"corrupt_fragments"`
 	TrackIDs           []uint32 `json:"track_ids"`
 	Timescale          uint32   `json:"video_timescale"`
+	// VideoFragmentTicks is the decode duration of one fragment's video
+	// samples, used to place RTP anchors.
+	VideoFragmentTicks uint64 `json:"video_fragment_ticks"`
 }
 
 // Report is the generator's aggregate output, written as report.json.
@@ -131,6 +136,7 @@ func Build(spec Spec) ([]byte, Result, error) {
 		res.TrackIDs = append(res.TrackIDs, t.ID)
 		if t.Handler == "vide" && res.Timescale == 0 {
 			res.Timescale = t.Timescale
+			res.VideoFragmentTicks = uint64(t.SamplesPerFragment) * uint64(t.SampleDuration)
 		}
 	}
 	return out.Bytes(), res, nil
@@ -187,9 +193,21 @@ func writeFtyp(w *bytes.Buffer) {
 }
 
 func writeMoov(w *bytes.Buffer, spec Spec) {
+	zeroIdx := -1
+	if spec.Timescale0 {
+		for i := range spec.Tracks {
+			if spec.Tracks[i].Handler == "soun" {
+				zeroIdx = i
+				break
+			}
+		}
+		if zeroIdx < 0 {
+			zeroIdx = 0
+		}
+	}
 	var traks []byte
 	for i := range spec.Tracks {
-		traks = append(traks, writeTrak(spec, &spec.Tracks[i], i == 0 && spec.Timescale0)...)
+		traks = append(traks, writeTrak(spec, &spec.Tracks[i], i == zeroIdx)...)
 	}
 	mvhd := fullBox("mvhd", 0, 0, cat(
 		u32(0), u32(0), u32(1000), u32(0), u32(0x00010000),
@@ -305,7 +323,7 @@ func writeFragment(w *bytes.Buffer, spec Spec, fragIndex int, seq uint32, trunca
 // buildMoof renders one moof. dataBase is the absolute offset of the mdat
 // payload that trun data offsets point into.
 func buildMoof(spec Spec, fragIndex int, seq uint32, dataBase int) []byte {
-	mfhd := fullBox("mfhd", 0, 0, u32(seq))
+	mfhd := mfhdBox(seq)
 	var trafs [][]byte
 	trackData := 0
 	for _, t := range spec.Tracks {
@@ -313,34 +331,27 @@ func buildMoof(spec Spec, fragIndex int, seq uint32, dataBase int) []byte {
 		if v, ok := spec.TfdtOverrides[[2]uint32{uint32(fragIndex), t.ID}]; ok {
 			base = v
 		}
-		tfhd := fullBox("tfhd", 0, 0x000020, cat(u32(t.ID), u32(0)))
-		tfdt := fullBox("tfdt", 1, 0, u64(base))
+		tfhd := tfhdBox(t.ID, 0)
+		tfdt := tfdtBox(base)
 		var extras []byte
 		for _, fc := range spec.FragmentColors {
 			if fc.Fragment == fragIndex && fc.TrackID == t.ID {
 				extras = append(extras, colorBox(fc.Color)...)
 			}
 		}
-		trun := buildTrun(t, fragIndex)
-		trafs = append(trafs, box("traf", cat(tfhd, tfdt, extras, setTrunDataOffset(trun, int32(dataBase+trackData)))))
+		trun := setTrunDataOffset(buildTrun(t), int32(dataBase+trackData))
+		trafs = append(trafs, container("traf", tfhd, tfdt, extras, trun))
 		trackData += int(t.SamplesPerFragment * t.SampleSize)
 	}
-	return box("moof", cat(mfhd, cat(trafs...)))
+	return container("moof", mfhd, join(trafs...))
 }
 
-// setTrunDataOffset rewrites the data_offset of a trun built with a zero
-// placeholder. The field sits after the full-box header and sample_count.
-func setTrunDataOffset(trun []byte, dataOffset int32) []byte {
-	binary.BigEndian.PutUint32(trun[16:20], uint32(dataOffset))
-	return trun
-}
-
-func buildTrun(t Track, fragIndex int) []byte {
+func buildTrun(t Track) []byte {
 	samples := t.SamplesPerFragment
 	if samples == 0 {
 		samples = 1
 	}
-	payload := cat(u32(samples), u32(0))
+	entries := make([]mp4.TrunEntry, 0, samples)
 	for i := uint32(0); i < samples; i++ {
 		flags := uint32(0x01010000)
 		if t.Handler == "vide" {
@@ -352,7 +363,11 @@ func buildTrun(t Track, fragIndex int) []byte {
 				flags = 0x02000000
 			}
 		}
-		payload = cat(payload, u32(t.SampleDuration), u32(t.SampleSize), u32(flags), u32(0))
+		entries = append(entries, mp4.TrunEntry{
+			SampleDuration: t.SampleDuration,
+			SampleSize:     t.SampleSize,
+			SampleFlags:    flags,
+		})
 	}
-	return fullBox("trun", 1, 0x000f01, payload)
+	return trunBox(entries)
 }

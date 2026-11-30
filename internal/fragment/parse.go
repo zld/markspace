@@ -38,13 +38,14 @@ type Sample struct {
 
 // TrackFragment is one traf decoded inside a moof.
 type TrackFragment struct {
-	TrackID        uint32   `json:"track_id"`
-	TfhdOffset     int64    `json:"tfhd_offset"`
-	TfdtOffset     int64    `json:"tfdt_offset"`
-	TrunOffsets    []int64  `json:"trun_offsets"`
-	BaseDecodeTime uint64   `json:"base_decode_time"`
-	BaseDataOffset int64    `json:"base_data_offset"`
-	Samples        []Sample `json:"samples"`
+	TrackID        uint32        `json:"track_id"`
+	TfhdOffset     int64         `json:"tfhd_offset"`
+	TfdtOffset     int64         `json:"tfdt_offset"`
+	TrunOffsets    []int64       `json:"trun_offsets"`
+	BaseDecodeTime uint64        `json:"base_decode_time"`
+	BaseDataOffset int64         `json:"base_data_offset"`
+	Samples        []Sample      `json:"samples"`
+	Colors         []video.Color `json:"colors,omitempty"`
 
 	defaultDuration uint32
 	defaultSize     uint32
@@ -82,6 +83,8 @@ type TrackInfo struct {
 	Handler           string         `json:"handler"`
 	SampleEntryType   string         `json:"sample_entry_type"`
 	SampleEntryOffset int64          `json:"sample_entry_offset"`
+	Width             uint16         `json:"width"`
+	Height            uint16         `json:"height"`
 	ChannelCount      uint16         `json:"channel_count"`
 	SampleRateHz      uint32         `json:"sample_rate_hz"`
 	Chnl              *audio.Chnl    `json:"chnl,omitempty"`

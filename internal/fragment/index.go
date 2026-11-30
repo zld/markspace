@@ -282,3 +282,23 @@ func (ix *Index) Timing() []FragmentTiming {
 	}
 	return out
 }
+
+// FragmentStartNS returns the earliest decode time of a video sample in the
+// given fragment. It is used to attach non-media evidence (such as an RTP
+// anchor) to the fMP4 time that it must validate.
+func (ix *Index) FragmentStartNS(fragmentIndex int) (int64, bool) {
+	best := int64(0)
+	found := false
+	for _, run := range ix.Runs {
+		if run.FragmentIndex != fragmentIndex {
+			continue
+		}
+		for _, s := range run.Samples {
+			if !found || s.DecodeNS < best {
+				best = s.DecodeNS
+				found = true
+			}
+		}
+	}
+	return best, found
+}

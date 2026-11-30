@@ -2,6 +2,7 @@ package fragment
 
 import (
 	"avcheck/internal/fault"
+	"avcheck/internal/video"
 )
 
 // parseTrun decodes one trun and appends its samples to the track fragment.
@@ -12,21 +13,26 @@ func (tf *TrackFragment) parseTrun(data []byte, h boxHeader, frag *Fragment) err
 	if err != nil {
 		return err
 	}
+	// go-mp4 decodes the run header and confirms the sample count matches
+	// the entries it could read; the parser still tracks entry byte offsets
+	// itself so faults can name the exact field.
+	boxCount, boxDataOffset, entryCount, err := decodeTrun(data, h)
+	if err != nil {
+		return err
+	}
 	count, err := readU32(data, h.payload+4, h.end)
 	if err != nil {
 		return err
 	}
+	if boxCount != count || entryCount != int(count) {
+		return fault.New(fault.StageParse, fault.ReasonTruncatedBox, h.offset,
+			"trun sample_count %d disagrees with the %d entries read", count, entryCount)
+	}
 	flags := uint32(data[h.payload+1])<<16 | uint32(data[h.payload+2])<<8 | uint32(data[h.payload+3])
 	pos := h.payload + 8
-	var dataOffset int64
-	haveDataOffset := false
-	if flags&0x000001 != 0 {
-		v, err := readU32(data, pos, h.end)
-		if err != nil {
-			return err
-		}
-		dataOffset = int64(int32(v))
-		haveDataOffset = true
+	dataOffset := int64(boxDataOffset)
+	haveDataOffset := flags&0x000001 != 0
+	if haveDataOffset {
 		pos += 4
 	}
 	var firstFlags uint32
@@ -131,3 +137,13 @@ func (tf *TrackFragment) parseTrun(data []byte, h boxHeader, frag *Fragment) err
 
 // sampleFlagNonSync is the sample_is_non_sync_sample bit in the sample flags.
 const sampleFlagNonSync = 0x00010000
+
+// parseTrafColr records a color description carried inside a traf.
+func (tf *TrackFragment) parseTrafColr(data []byte, h boxHeader) error {
+	c, err := video.ParseColr(data[h.payload:h.end], h.offset)
+	if err != nil {
+		return err
+	}
+	tf.Colors = append(tf.Colors, c)
+	return nil
+}
