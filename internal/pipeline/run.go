@@ -819,7 +819,15 @@ func probeCorrupt(ctx context.Context, opts Options, dirs layout, kind codec.Kin
 	}
 	frame := firstDiffering(base.Framehashes, bad.Framehashes)
 	if frame < 0 {
-		frame = 0
+		// The decoder concealed the change (common for SEI or parameter-set
+		// bytes the decoder does not need). Nothing about the decoded result
+		// changed; reporting a changed frame would be false, so this is
+		// recorded as tolerated at the same offset.
+		rep.Code = fault.CodeStreamBadUnit
+		rep.Frame = -1
+		rep.Detail = fmt.Sprintf(
+			"byte at offset %d is semantically inert: no decoded frame differs", opts.CorruptAt)
+		return rep
 	}
 	rep.Frame = frame
 	rep.Code = fault.CodeDecodeFailed
