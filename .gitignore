@@ -1,0 +1,10 @@
+# Working and demo output directories
+/tmp/
+
+# Compiled binaries
+/mediavault
+*.test
+*.out
+
+# OS/editor noise
+.DS_Store

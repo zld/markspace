@@ -4,8 +4,6 @@
 package app
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -157,11 +155,6 @@ func (t blockTask) fail(code string, item verify.Item) blockTask {
 	item.Status = archive.StatusCorrupt
 	t.item = item
 	return t
-}
-
-func payloadSHA256(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
 }
 
 func ensureDir(d string) error {
