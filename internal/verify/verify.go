@@ -184,18 +184,20 @@ func verifyTimelines(file *mp4.File, mf manifest.MediaFile, rep *Report) error {
 			continue
 		}
 		// Keyframe probes walk the first sample, each keyframe and the last
-		// sample, checking the nearest-preceding rule.
-		probes := keyframeProbes(tr)
-		for _, dts := range probes {
-			rep.KeyframeProbes++
+		// sample, checking the nearest-preceding rule. Probes that precede
+		// the first keyframe have no answer; that is expected for sparse
+		// keyframes, not a failure, so they are skipped.
+		firstKey := idx.Keyframes[0].DTS
+		for _, dts := range keyframeProbes(tr) {
+			if dts < firstKey {
+				continue
+			}
 			kf, err := idx.PrevKeyframe(dts)
 			if err != nil {
-				if errors.Is(err, clock.ErrNotFound) {
-					continue
-				}
 				rep.Failures = append(rep.Failures, err)
 				continue
 			}
+			rep.KeyframeProbes++
 			sample := tr.Samples[kf.SampleIndex]
 			if kf.DTS <= dts && sample.Sync {
 				rep.keyframeHits++
