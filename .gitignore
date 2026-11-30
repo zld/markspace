@@ -1,0 +1,9 @@
+# build output
+/mediad
+
+# local demo workspaces
+/tmp/
+
+# editor/os noise
+.DS_Store
+*.swp
