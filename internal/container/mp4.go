@@ -50,6 +50,7 @@ type Sample struct {
 
 // Track is a media track.
 type Track struct {
+	Offset      int64 // byte offset of the trak box
 	TrackID     uint32
 	Handler     string
 	Codec       codec.Kind
@@ -251,7 +252,7 @@ func Parse(r io.ReadSeeker, limit Limit) (*File, error) {
 }
 
 func parseTrak(r io.ReadSeeker, trak boxRef) (*Track, error) {
-	tr := &Track{ParamSets: map[uint8][][]byte{}}
+	tr := &Track{Offset: trak.off, ParamSets: map[uint8][][]byte{}}
 	kids, err := listBoxes(r, trak.payload(), trak.end(), trak.off)
 	if err != nil {
 		return nil, err
