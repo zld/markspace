@@ -212,6 +212,21 @@ func buildProgressive(meta *trackMeta, tb clock.Timebase) ([]Sample, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Validate the sample-size table up front. A constant sample size
+	// (stsz sample_size != 0) carries no per-sample entries; a variable one
+	// carries exactly one entry per sample. Either form is valid; anything
+	// else is a structural error.
+	var constSize uint32
+	hasSizes := false
+	if meta.stsz != nil {
+		hasSizes = true
+		if meta.stsz.SampleSize != 0 {
+			constSize = meta.stsz.SampleSize
+		} else if len(meta.stsz.EntrySize) != total {
+			return nil, mserr.New(mserr.InvalidSample, "mp4.samples",
+				"track %d stsz has %d entries for %d samples", meta.id, len(meta.stsz.EntrySize), total).WithTrack(meta.name)
+		}
+	}
 	// Expand composition offsets per sample.
 	compOff := make([]int64, total)
 	if meta.ctts != nil {
@@ -275,8 +290,12 @@ func buildProgressive(meta *trackMeta, tb clock.Timebase) ([]Sample, error) {
 				Keyframe: meta.stss == nil || keySet[num],
 				Offset:   offsets[num-1],
 			}
-			if meta.stsz != nil {
-				s.Size = meta.stsz.EntrySize[num-1]
+			if hasSizes {
+				if constSize != 0 {
+					s.Size = constSize
+				} else {
+					s.Size = meta.stsz.EntrySize[num-1]
+				}
 			}
 			samples = append(samples, s)
 			decodeTS += int64(e.SampleDelta)
@@ -349,13 +368,24 @@ func sampleOffsets(meta *trackMeta, total int) ([]int64, error) {
 			samplesPerChunk[c] = e.SamplesPerChunk
 		}
 	}
+	// Sample sizes are either constant or one-per-sample; mirrors the
+	// check in buildProgressive.
+	sampleSize := func(i int) uint32 {
+		if meta.stsz.SampleSize != 0 {
+			return meta.stsz.SampleSize
+		}
+		if i < len(meta.stsz.EntrySize) {
+			return meta.stsz.EntrySize[i]
+		}
+		return 0
+	}
 	offsets := make([]int64, 0, total)
 	num := 0
 	for c := 0; c < chunkCount && num < total; c++ {
 		off := chunkOffsets[c]
 		for k := uint32(0); k < samplesPerChunk[c] && num < total; k++ {
 			offsets = append(offsets, int64(off))
-			off += uint64(meta.stsz.EntrySize[num])
+			off += uint64(sampleSize(num))
 			num++
 		}
 	}

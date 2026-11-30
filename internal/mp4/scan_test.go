@@ -292,3 +292,30 @@ func TestScanEmptyMoovToEOF(t *testing.T) {
 		t.Fatal("expected error for empty moov")
 	}
 }
+
+func TestScanConstantSampleSize(t *testing.T) {
+	// stsz with a non-zero constant sample_size carries no per-sample
+	// entries. The scanner must apply the constant to every sample rather
+	// than indexing an empty EntrySize slice.
+	data, err := fixture.GenerateMP4(fixture.MP4Options{
+		Tracks: []fixture.TrackSpec{videoSpec(5)}, Seed: 1, StartWithMoov: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx := bytes.Index(data, []byte("stsz"))
+	if idx < 0 {
+		t.Fatal("fixture has no stsz box")
+	}
+	// stsz payload: version/flags(4), sample_size(4), sample_count(4).
+	data[idx+4+7] = 32 // set sample_size = 32
+	tl, err := scanBytes(t, data)
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	for _, s := range tl.Tracks[0].Samples {
+		if s.Size != 32 {
+			t.Fatalf("size=%d want 32", s.Size)
+		}
+	}
+}
