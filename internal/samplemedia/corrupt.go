@@ -47,8 +47,10 @@ func TruncateInsideBox(art *MP4Artifact, boxType string, cutBytes int) ([]byte, 
 }
 
 // CorruptBoxLength overwrites the declared 32-bit size field of a box with an
-// oversized value that runs past the end of the file. The offset points at
-// the first byte of the offending length field.
+// oversized value. The inflated size is kept inside the physical file when
+// possible so the scanner classifies the fault as a bad length field
+// (overrunning the enclosing container) rather than a physical truncation.
+// The offset points at the first byte of the offending length field.
 func CorruptBoxLength(art *MP4Artifact, boxType string) ([]byte, Corruption) {
 	for _, bl := range art.Layout {
 		if bl.Type != boxType {
@@ -56,7 +58,11 @@ func CorruptBoxLength(art *MP4Artifact, boxType string) ([]byte, Corruption) {
 		}
 		out := make([]byte, len(art.Bytes))
 		copy(out, art.Bytes)
-		binary.BigEndian.PutUint32(out[bl.Offset:bl.Offset+4], uint32(len(out))+4096)
+		// Aim for a declaration that ends 64 bytes past EOF: unambiguous as a
+		// length fault, and nested callers whose parent ends earlier trip the
+		// enclosing-box check first.
+		newSize := uint32(int64(len(out)) - bl.Offset + 64)
+		binary.BigEndian.PutUint32(out[bl.Offset:bl.Offset+4], newSize)
 		return out, Corruption{
 			Kind: "bad_length", Offset: bl.Offset, Box: boxType,
 		}
