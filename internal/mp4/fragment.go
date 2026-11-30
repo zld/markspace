@@ -499,12 +499,14 @@ func (p *parser) commitTraf(trafBox *mp4.BoxInfo, tr *trafState) error {
 		defFlags = tr.tfhd.DefaultSampleFlags
 	}
 
-	// Base data offset resolution: default is the moof start.
-	dataOffset := int64(trafBox.Offset)
+	// Base data offset resolution. Without an explicit base_data_offset the
+	// base is the enclosing moof, and each trun's data_offset is measured
+	// from it; default-base-is-moof does not change that for a segment
+	// written with explicit trun offsets.
+	var dataOffset int64
 	if tr.tfhd.GetFlags()&mp4.TfhdBaseDataOffsetPresent != 0 {
 		dataOffset = int64(tr.tfhd.BaseDataOffset)
 	} else {
-		// moof start is the base; need the moof offset, not traf.
 		dataOffset = p.moofStart(trafBox)
 	}
 

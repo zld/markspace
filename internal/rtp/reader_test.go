@@ -54,6 +54,35 @@ func buildRTP(seq uint16, ts uint32, ssrc uint32, payload []byte) []byte {
 	return b
 }
 
+func TestReaderFramesRealRTPPackets(t *testing.T) {
+	data := encodeRecords(
+		Record{Type: RecordRTP, Payload: buildRTP(7, 9000, 42, []byte("first"))},
+		Record{Type: RecordRTP, Payload: buildRTP(8, 12000, 42, []byte("second"))},
+	)
+	r, err := Open(writeFile(t, data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	want := []struct {
+		seq uint16
+		ts  uint32
+	}{{7, 9000}, {8, 12000}}
+	for i, w := range want {
+		rec, err := r.Next()
+		if err != nil {
+			t.Fatalf("record %d: %v", i, err)
+		}
+		pk, err := PacketFromRecord(uint32(rec.Index), rec.Payload, rec.Offset)
+		if err != nil {
+			t.Fatalf("parse %d: %v", i, err)
+		}
+		if pk.Seq != w.seq || pk.RTPTS != w.ts || pk.SSRC != 42 {
+			t.Fatalf("packet %d = %+v", i, pk)
+		}
+	}
+}
+
 func TestReaderReadsInInputOrder(t *testing.T) {
 	data := encodeRecords(
 		Record{Type: RecordRTP, Payload: []byte{1, 2, 3}},

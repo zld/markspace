@@ -4,7 +4,6 @@
 package timeline
 
 import (
-	"encoding/binary"
 	"sort"
 
 	"regress/internal"
@@ -212,15 +211,4 @@ func (t *Timeline) Track(name string) (TrackTiming, bool) {
 		}
 	}
 	return TrackTiming{}, false
-}
-
-// PacketDurationNanos sums packet durations for a track, used for reported
-// stream spans.
-func PacketDurationNanos(tt TrackTiming) int64 { return tt.Duration }
-
-// AnonymousSSRC is a stable SSRC label for diagnostics.
-func AnonymousSSRC(ssrc uint32) string {
-	var b [4]byte
-	binary.BigEndian.PutUint32(b[:], ssrc)
-	return string(b[:])
 }
