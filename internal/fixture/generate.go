@@ -116,8 +116,8 @@ func Generate(dir string) (MapFileSpec, map[string]string, error) {
 	mf := MapFileSpec{
 		TargetTimescale: 90000,
 		Rules: []MapRule{
-			{SourceTrackID: 1, TargetTrackID: 101, MediaType: "video", Codec: "avc1"},
-			{SourceTrackID: 2, TargetTrackID: 102, MediaType: "audio", Codec: "mp4a"},
+			{SourceTrackID: 1, TargetTrackID: 101, MediaType: "vide", Codec: "avc1"},
+			{SourceTrackID: 2, TargetTrackID: 102, MediaType: "soun", Codec: "mp4a"},
 		},
 	}
 	paths := map[string]string{
