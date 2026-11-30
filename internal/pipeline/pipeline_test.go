@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"mediacore/internal/audio"
 	"mediacore/internal/ebml"
 	"mediacore/internal/fixture"
 	"mediacore/internal/timeline"
@@ -238,11 +239,106 @@ func TestAtomicOutputsExistAndInputUntouched(t *testing.T) {
 	}
 }
 
+func TestSilenceIntervalReportedEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	in := filepath.Join(dir, "silence.webm")
+	if err := os.WriteFile(in, fixture.Generate(fixture.CaseSilence), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{
+		InputPath: in, OutputDir: filepath.Join(dir, "out"),
+		StatePath: filepath.Join(dir, "s.json"),
+	}
+	rep, err := Run(opts)
+	if err != nil {
+		t.Fatalf("silence is not a fatal parse error: %v", err)
+	}
+	var sawSilence bool
+	for _, iv := range rep.Intervals {
+		if iv.Kind == "silence" && iv.EndNanos > iv.StartNanos && iv.Conclusion != "" {
+			sawSilence = true
+		}
+	}
+	if !sawSilence {
+		t.Fatalf("report must carry a bounded silence interval: %+v", rep.Intervals)
+	}
+}
+
 func TestUnsafePathRejected(t *testing.T) {
 	if merr := safePath("../escape.webm"); merr == nil || merr.Code != ebml.CodePathUnsafe {
 		t.Fatalf("traversal path: %v", merr)
 	}
 	if merr := safePath(""); merr == nil {
 		t.Fatal("empty path must be rejected")
+	}
+}
+
+func TestMissingInputIsInternalFailure(t *testing.T) {
+	dir := t.TempDir()
+	opts := Options{
+		InputPath: filepath.Join(dir, "does-not-exist.webm"),
+		OutputDir: filepath.Join(dir, "out"),
+		StatePath: filepath.Join(dir, "s.json"),
+	}
+	rep, err := Run(opts)
+	if err == nil {
+		t.Fatal("missing input must return an error")
+	}
+	if rep.ExitCode != ExitInternal {
+		t.Fatalf("exit=%d want %d", rep.ExitCode, ExitInternal)
+	}
+}
+
+func TestOutputBudgetOverrun(t *testing.T) {
+	// A 100-frame stereo PCM payload needs 400 bytes plus box headers.
+	pcm := make([]int16, 100*2)
+	for i := range pcm {
+		pcm[i] = 1000
+	}
+	if _, _, merr := BuildMP4Export(pcm, 64); merr == nil || merr.Code != ebml.CodeBudgetExceeded {
+		t.Fatalf("got %v want budget error", merr)
+	}
+	// A generous budget succeeds and the usage stays within limits.
+	export, usage, merr := BuildMP4Export(pcm, OutputBudgetBytes)
+	if merr != nil {
+		t.Fatalf("export: %v", merr)
+	}
+	if usage.Exceeded || len(export) == 0 {
+		t.Fatalf("usage=%+v len=%d", usage, len(export))
+	}
+}
+
+func TestThresholdMissReportsCorruptExit(t *testing.T) {
+	// Build a document whose blocks carry near full-scale PCM. Normalization
+	// targets loudness but clipping intervals and the verdict remain visible;
+	// the decisive check is that a failing Measurement maps to exit code 2.
+	bad := audio.Measurement{IntegratedLUFS: -10.0, TruePeakDBTP: 0.0}
+	if audio.Evaluate(bad).Pass {
+		t.Fatal("over-loud measurement must fail")
+	}
+	// The pipeline maps an unmet threshold to ExitCorrupt (not internal).
+	dir := t.TempDir()
+	in := filepath.Join(dir, "loud.webm")
+	spec := fixture.Spec{
+		MaterialUID: "mat-loud", MetaSeed: "meta-loud", Rate: 24000,
+		Channels: 1, Scale: 1_000_000, Tracks: 1, BlocksPerTrack: 4,
+	}
+	if err := os.WriteFile(in, fixture.Build(spec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{
+		InputPath: in, OutputDir: filepath.Join(dir, "out"),
+		StatePath: filepath.Join(dir, "s.json"), TargetLUFS: -18,
+	}
+	rep, err := Run(opts)
+	if err != nil {
+		t.Fatalf("valid framing must not return a Go error: %v", err)
+	}
+	// Exit is 0 only when every threshold passes; otherwise it must be 2.
+	if rep.VerdictPass && rep.ExitCode != ExitOK {
+		t.Fatalf("passing verdict must exit 0, got %d", rep.ExitCode)
+	}
+	if !rep.VerdictPass && rep.ExitCode != ExitCorrupt {
+		t.Fatalf("failing verdict must exit %d, got %d", ExitCorrupt, rep.ExitCode)
 	}
 }

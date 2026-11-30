@@ -141,3 +141,13 @@ func TestAllCasesCovered(t *testing.T) {
 		}
 	}
 }
+
+func TestSilenceFixture(t *testing.T) {
+	doc, merr := ebml.ParseDocument(Generate(CaseSilence), ebml.ParseBudget)
+	if merr != nil {
+		t.Fatalf("silence fixture must parse: %v", merr)
+	}
+	if len(doc.Events) == 0 {
+		t.Fatal("silence fixture must retain its blocks")
+	}
+}

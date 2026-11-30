@@ -223,15 +223,16 @@ func Run(opts Options) (*Report, error) {
 	rep := &Report{InputPath: opts.InputPath, SampleRate: audio.OutRate,
 		Channels: audio.OutChannels, ExitCode: ExitOK}
 	if merr := safePath(opts.InputPath); merr != nil {
-		return failInternal(rep, merr), nil
+		return failInternal(rep, merr), merr
 	}
 	if merr := safePath(opts.OutputDir); merr != nil {
-		return failInternal(rep, merr), nil
+		return failInternal(rep, merr), merr
 	}
 	raw, err := os.ReadFile(opts.InputPath)
 	if err != nil {
-		return failInternal(rep, ebml.NewError(ebml.CodeIOFailure, StageParse, -1, nil,
-			false, "read input: %v", err)), nil
+		merr := ebml.NewError(ebml.CodeIOFailure, StageParse, -1, nil, false,
+			"read input: %v", err)
+		return failInternal(rep, merr), merr
 	}
 
 	// ---- Stage 1: parse ---------------------------------------------------

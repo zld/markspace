@@ -20,12 +20,14 @@ const (
 	CaseMetadataChange  = "metadata-change"
 	CaseContainerChange = "container-change"
 	CaseUnknownLength   = "unknown-length"
+	CaseSilence         = "silence"
 )
 
 // AllCases is the complete fixture set for "--case all".
 var AllCases = []string{
 	CaseValid, CaseTruncatedVINT, CaseOutOfBounds, CaseDuplicate,
 	CaseReplace, CaseMetadataChange, CaseContainerChange, CaseUnknownLength,
+	CaseSilence,
 }
 
 // Builder assembles EBML elements incrementally.
@@ -115,6 +117,8 @@ type Spec struct {
 	Tracks         int
 	BlocksPerTrack int
 	UnknownSegment bool
+	// Silence makes every block carry digital-zero PCM instead of a tone.
+	Silence bool
 }
 
 // DefaultSpec returns the baseline valid material parameters.
@@ -165,9 +169,13 @@ func (b *Builder) clusters(s Spec) {
 		cb.Element(ebml.IDTimecode, uintBody(uint64(baseTC)))
 		for k := 0; k < s.BlocksPerTrack; k++ {
 			var chans [][]int16
+			amp := int16(4000)
+			if s.Silence {
+				amp = 0
+			}
 			for c := 0; c < int(s.Channels); c++ {
 				chans = append(chans, tonePCM(int(s.Rate), framesPerBlock,
-					300+float64(t)*40+float64(c)*15, 4000))
+					300+float64(t)*40+float64(c)*15, amp))
 			}
 			pcm := interleave(chans...)
 			rel := int16(k * 100)

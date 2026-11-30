@@ -13,6 +13,15 @@ func Generate(name string) []byte {
 		s := DefaultSpec()
 		s.UnknownSegment = true
 		return Build(s)
+	case CaseSilence:
+		// Digital-zero blocks: the validator must emit a silence interval with
+		// start/end times and a handling conclusion rather than hide it in an
+		// overall average.
+		s := DefaultSpec()
+		s.MaterialUID = "mat-silence"
+		s.MetaSeed = "meta-silence"
+		s.Silence = true
+		return Build(s)
 	case CaseTruncatedVINT:
 		return truncatedVINT()
 	case CaseOutOfBounds:
