@@ -1,0 +1,9 @@
+# Compiled binaries and test artifacts
+/mediarc
+*.test
+*.out
+
+# Local demo/verify output directories
+/mediarc-demo/
+/mediarc-bad/
+/dist/
