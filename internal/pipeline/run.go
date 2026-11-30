@@ -325,13 +325,11 @@ func segmentIndexText(cr CodecResult) string {
 
 func runMigration(livePath, stageDir string, opts Options) (*MigrationReport, error) {
 	mig := &MigrationReport{}
-	if opts.Recover {
-		// Record the state before recovery so the report can prove the old
-		// document was complete even though it will be replaced.
-		if old, err := manifest.ReadFile(livePath); err == nil && old.Valid() == nil {
-			mig.OldIntact = true
-			mig.OldVersion = old.Version
-		}
+	// Record the starting document so the report can prove it was complete
+	// before anything replaced it.
+	if old, err := manifest.ReadFile(livePath); err == nil && old.Valid() == nil {
+		mig.OldIntact = true
+		mig.OldVersion = old.Version
 	}
 	mres, merr := migrate.Run(migrate.Options{
 		Source: livePath, StagingDir: stageDir,
@@ -348,10 +346,6 @@ func runMigration(livePath, stageDir string, opts Options) (*MigrationReport, er
 		mig.Stages = append(mig.Stages, s.Name)
 	}
 	if !mig.Interrupted {
-		old, err := manifest.ReadFile(livePath)
-		if err == nil && old.Valid() == nil {
-			mig.OldIntact = true
-		}
 		if mres.Final != nil && opts.Recover {
 			if err := manifest.WriteFile(livePath, mres.Final, 0o644); err != nil {
 				return mig, err
@@ -364,7 +358,17 @@ func runMigration(livePath, stageDir string, opts Options) (*MigrationReport, er
 			mig.NewVersion = mres.Final.Version
 			mig.ActiveCount = active
 			mig.Active = filepath.Base(livePath)
+			return mig, nil
 		}
+		active, err := countActiveManifests(filepath.Dir(livePath))
+		if err != nil {
+			return mig, err
+		}
+		mig.ActiveCount = active
+		if live, err := manifest.ReadFile(livePath); err == nil {
+			mig.NewVersion = live.Version
+		}
+		mig.Active = filepath.Base(livePath)
 		return mig, nil
 	}
 	if !opts.Recover {
