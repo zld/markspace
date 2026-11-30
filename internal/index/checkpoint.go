@@ -324,3 +324,60 @@ func (r VerifyResult) Blocks() []int {
 	}
 	return out
 }
+
+// WriteRawBlock writes an arbitrary payload as block n and returns its
+// entry. Records is set to the caller-supplied count for reporting.
+func (s *Store) WriteRawBlock(n int, start, end uint64, records int, payload []byte) (Entry, error) {
+	sum := sha256.Sum256(payload)
+	checksum := hex.EncodeToString(sum[:])
+	if err := os.WriteFile(s.blockPath(n), payload, 0o644); err != nil {
+		return Entry{}, err
+	}
+	return Entry{Block: n, Start: start, End: end, Records: records, Checksum: checksum}, nil
+}
+
+// LoadRawBlock returns the bytes of block n without verifying its digest.
+func (s *Store) LoadRawBlock(n int) ([]byte, error) {
+	return os.ReadFile(s.blockPath(n))
+}
+
+// RemoveBlocksFrom deletes every block file numbered n or higher so a
+// recomputation cannot leave stale results behind.
+func (s *Store) RemoveBlocksFrom(n int) error {
+	matches, err := filepath.Glob(filepath.Join(s.dir, "block-*.bin"))
+	if err != nil {
+		return err
+	}
+	for _, p := range matches {
+		var num int
+		if _, err := fmt.Sscanf(filepath.Base(p), "block-%06d.bin", &num); err != nil {
+			continue
+		}
+		if num >= n {
+			if err := os.Remove(p); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Blocks lists the block numbers present on disk in numeric order. Gaps are
+// legal: a checkpoint may be skipped at a boundary where the parser was
+// mid-section.
+func (s *Store) Blocks() ([]int, error) {
+	matches, err := filepath.Glob(filepath.Join(s.dir, "block-*.bin"))
+	if err != nil {
+		return nil, err
+	}
+	var out []int
+	for _, p := range matches {
+		var num int
+		if _, err := fmt.Sscanf(filepath.Base(p), "block-%06d.bin", &num); err != nil {
+			continue
+		}
+		out = append(out, num)
+	}
+	sort.Ints(out)
+	return out, nil
+}
