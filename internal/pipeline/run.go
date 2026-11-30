@@ -132,3 +132,9 @@ func countEntries(raw []byte) (int, error) {
 func newPartialScheduler(stateDir string) (*dag.Scheduler, error) {
 	return dag.NewScheduler(filepath.Join(stateDir, "dag"), 1)
 }
+
+// NewScheduler opens the durable scheduler directory used by Run. It lets the
+// CLI drive a node prefix directly when simulating an interrupted process.
+func NewScheduler(stateDir string, workers int) (*dag.Scheduler, error) {
+	return dag.NewScheduler(filepath.Join(stateDir, "dag"), workers)
+}
