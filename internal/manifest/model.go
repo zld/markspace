@@ -4,7 +4,11 @@
 // errorsx.Error values carrying path, segment index and category.
 package manifest
 
-import "mediad/internal/errorsx"
+import (
+	"fmt"
+
+	"mediad/internal/errorsx"
+)
 
 // DefaultTargetBps is the assumed stream bitrate when a manifest format
 // (plain HLS media playlist) does not declare bandwidth itself.
@@ -112,6 +116,25 @@ func validateSegment(path string, seg *Segment, lim Limits) error {
 	if seg.Range != nil && (seg.Range.Offset < 0 || seg.Range.Length <= 0) {
 		return errorsx.New(errorsx.CatBoxBoundary, path, seg.Index,
 			"invalid declared byte range")
+	}
+	return nil
+}
+
+// RequireSegmentsOnDisk fails with CatMissingSegment when the manifest
+// references fewer segments than the number of segment files present in
+// the media directory. This catches a partial/truncated manifest that
+// silently drops the tail of a recording. expectedCount is the authoritative
+// segment count (e.g. generated assets known to the caller).
+func (p *Playlist) RequireSegmentsOnDisk(expectedCount int) error {
+	seen := 0
+	for _, rep := range p.Representations {
+		seen += len(rep.Segments)
+	}
+	if seen < expectedCount {
+		missing := seen
+		return errorsx.New(errorsx.CatMissingSegment, p.Path, missing,
+			fmt.Sprintf("manifest lists %d segments but %d assets exist on disk",
+				seen, expectedCount))
 	}
 	return nil
 }
