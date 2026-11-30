@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "case": "case-migrate-bad",
+  "items": [
+    {"id":"AN-000001","track":1,"ssrc":100,"kind":"not-a-real-kind","start":1,"length":1}
+  ]
+}

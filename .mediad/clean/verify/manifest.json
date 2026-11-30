@@ -1,0 +1,9 @@
+{
+  "schema_version": 2,
+  "case_id": "clean",
+  "track_id": 1,
+  "input_start": 0,
+  "input_end": 1004,
+  "anomalies": [],
+  "content_hash": "d032878019c526b73b9a6eff26cba30285f91ff873f6a6b9bbf0bc730257bb2c"
+}

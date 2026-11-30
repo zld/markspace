@@ -1,0 +1,27 @@
+{
+  "case_id": "recovery",
+  "manifest_hash": "",
+  "fragments": [
+    {
+      "index": 0,
+      "input_start": 0,
+      "input_end": 1200,
+      "seq_start": 0,
+      "seq_end": 11,
+      "done": true,
+      "has_loss": false,
+      "checksum": "1f04fcab080f90826f237b8a433bcaa9ff593438c3cca3e9b9d98cc425da5c70"
+    },
+    {
+      "index": 1,
+      "input_start": 1200,
+      "input_end": 2400,
+      "seq_start": 12,
+      "seq_end": 23,
+      "done": true,
+      "has_loss": false,
+      "checksum": "b1afcaf6bd99f065c85a05bc562cd523617d3e9b192907d00858d60bd91966f1"
+    }
+  ],
+  "done_count": 2
+}
