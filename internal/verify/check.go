@@ -65,6 +65,18 @@ func Check(sourcePath, dir string, targetBPS int64, reused int, tol Tolerances) 
 	if err != nil {
 		return nil, err
 	}
+	// The source timeline must be independently reproducible before the
+	// artifacts are trusted. Rebuilding it here surfaces backward, wrap and
+	// truncation faults with their track/sample location even when no output
+	// was ever produced for this asset.
+	timelines := map[uint32]*clock.Timeline{}
+	for _, tr := range asset.Tracks {
+		tl, err := rebuildTimeline(tr)
+		if err != nil {
+			return nil, err
+		}
+		timelines[tr.TrackID] = tl
+	}
 	man, err := manifest.Read(dir)
 	if err != nil {
 		return nil, &clock.Error{Kind: clock.ErrVerify, Sample: -1, Offset: 0, Detail: "manifest unreadable", Err: err}
@@ -116,11 +128,7 @@ func Check(sourcePath, dir string, targetBPS int64, reused int, tol Tolerances) 
 		// compare against each manifest checkpoint. Also confirm the RTP
 		// timestamp recorded for each sample reproduces from its PTS, which
 		// catches a manifest that agrees with itself but not with the wire.
-		tl, err := rebuildTimeline(tr)
-		if err != nil {
-			r.Failures = append(r.Failures, fmt.Sprintf("track %d timeline: %v", tr.TrackID, err))
-			continue
-		}
+		tl := timelines[tr.TrackID]
 		maxErr := checkpointError(tl, tm)
 		if maxErr > r.ManifestMaxErrorNS {
 			r.ManifestMaxErrorNS = maxErr
