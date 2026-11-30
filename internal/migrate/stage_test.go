@@ -186,3 +186,29 @@ func TestRestoreWithoutCleanup(t *testing.T) {
 		t.Fatalf("file = %q", data)
 	}
 }
+
+func TestCommitFailureInPlaceRestoresSource(t *testing.T) {
+	dir := t.TempDir()
+	src := writeV1(t, dir)
+	before, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeHash := verify.HashBytes(before)
+	res, err := Run(Options{
+		ManifestPath: src, OutputPath: src, To: manifest.V2, FailAt: StageCommit,
+	})
+	if err == nil {
+		t.Fatal("expected injected failure")
+	}
+	if !res.RolledBack || !res.RollbackHashMatch {
+		t.Fatalf("rollback = %+v", res)
+	}
+	after, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatalf("source manifest was destroyed: %v", err)
+	}
+	if verify.HashBytes(after) != beforeHash {
+		t.Fatal("in-place rollback did not restore the original bytes")
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"medialab/internal/clock"
 	"medialab/internal/manifest"
@@ -110,4 +111,23 @@ func Validate(m *manifest.Manifest) error {
 		}
 	}
 	return nil
+}
+
+// samePath reports whether two paths resolve to the same file location,
+// following symlinks in the parent directory when the file exists.
+func samePath(a, b string) bool {
+	if a == b {
+		return true
+	}
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	if errA != nil || errB != nil {
+		return false
+	}
+	if absA == absB {
+		return true
+	}
+	ra, errA := filepath.EvalSymlinks(absA)
+	rb, errB := filepath.EvalSymlinks(absB)
+	return errA == nil && errB == nil && ra == rb
 }

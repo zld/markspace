@@ -117,49 +117,44 @@ func Run(opts Options) (*Result, error) {
 
 	// A commit-phase failure is modelled as a crash after the durable write
 	// but before success is acknowledged: the output may legitimately exist,
-	// so rollback removes whatever is at the output path and restores the
-	// source.
+	// and --output may equal --manifest (an in-place migration), in which
+	// case the source itself is overwritten. Rollback therefore always
+	// restores the source from the captured backup, not merely removes the
+	// output.
+	restoreSource := func(cause error) error {
+		sameFile := samePath(opts.OutputPath, opts.ManifestPath)
+		cleanup := func() error { return nil }
+		if !sameFile {
+			cleanup = func() error { return os.Remove(opts.OutputPath) }
+		}
+		restored, rbErr := Restore(backup, cleanup)
+		res.RolledBack = true
+		res.RollbackHashMatch = rbErr == nil && restored == backup.Hash && restored == res.OriginalHash
+		if rbErr != nil {
+			return clock.Wrap(0, 0, clock.StageMigrate, "rollback", errors.Join(cause, rbErr))
+		}
+		if !res.RollbackHashMatch {
+			return clock.Wrap(0, 0, clock.StageMigrate, "rollback",
+				fmt.Errorf("restored manifest hash differs from original: %w", cause))
+		}
+		return cause
+	}
+
 	if opts.FailAt == StageCommit {
-		// Simulate the durable write that a crash would have left behind,
-		// then fail. The output path is deliberately not the source, so the
-		// source is still the untouched original.
+		// Simulate the durable write a crash would have left behind, then
+		// fail and restore.
 		if err := commitPhase(stagedPath, opts.OutputPath); err != nil {
 			os.Remove(stagedPath)
 			return res, clock.Wrap(0, 0, clock.StageMigrate, "commit", err)
 		}
 		res.Err = fail(opts, ErrInjectedFailure)
-		res.RolledBack = true
-		// The source was never mutated, so its hash must still match; the
-		// simulated partial output is removed.
-		os.Remove(opts.OutputPath)
-		after, readErr := os.ReadFile(opts.ManifestPath)
-		res.RollbackHashMatch = readErr == nil && hashBytes(after) == res.OriginalHash
-		if readErr != nil {
-			return res, clock.Wrap(0, 0, clock.StageMigrate, "rollback",
-				errors.Join(res.Err, readErr))
-		}
-		if !res.RollbackHashMatch {
-			return res, clock.Wrap(0, 0, clock.StageMigrate, "rollback",
-				fmt.Errorf("manifest hash after rollback differs from original: %w", res.Err))
-		}
-		return res, res.Err
+		return res, restoreSource(res.Err)
 	}
 
 	if err := commitPhase(stagedPath, opts.OutputPath); err != nil {
 		// A genuine commit failure happened after staging; restore the
 		// original checklist from the captured backup and verify it.
-		restored, rbErr := Restore(backup, func() error { return os.Remove(opts.OutputPath) })
-		res.RolledBack = true
-		res.RollbackHashMatch = rbErr == nil && restored == res.BackupHash
-		if rbErr != nil {
-			return res, clock.Wrap(0, 0, clock.StageMigrate, "rollback",
-				errors.Join(err, rbErr))
-		}
-		if !res.RollbackHashMatch {
-			return res, clock.Wrap(0, 0, clock.StageMigrate, "rollback",
-				fmt.Errorf("restored manifest hash differs from original: %w", err))
-		}
-		return res, err
+		return res, restoreSource(err)
 	}
 	res.CompletedStages = append(res.CompletedStages, StageCommit)
 	return res, nil
