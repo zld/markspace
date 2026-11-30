@@ -295,7 +295,7 @@ func Render(opts Opts) ([]byte, error) {
 	if opts.Timescale == 0 {
 		opts.Timescale = 90000
 	}
-	if opts.Count > 0 {
+	if opts.Count > 0 && len(opts.Durations) == 0 {
 		durs := make([]uint32, opts.Count)
 		for i := range durs {
 			durs[i] = opts.Duration

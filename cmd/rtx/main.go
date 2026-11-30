@@ -197,6 +197,7 @@ func cmdRun(args []string) int {
 	if err != nil {
 		return fail(err)
 	}
+	assetDir := filepath.Join(*out, dg.Content[:16])
 	dec := index.Decide(store, dg, paramsKey, asset)
 	summary := runSummary{Input: *input, OutputDir: *out, TargetBPS: *target,
 		ActualBPS: plan.EffectiveBPS, Action: dec.Action, Reason: dec.Reason,
@@ -211,12 +212,12 @@ func cmdRun(args []string) int {
 	}
 
 	start := time.Now()
-	res, err := worker.Run(ctx, *out, asset, params)
+	res, err := worker.Run(ctx, assetDir, asset, params)
 	if err != nil {
 		return fail(err)
 	}
 	m := manifest.Build(*input, int64(len(raw)), dg.Content, dg.Container, paramsKey, *target, res)
-	mdig, err := manifest.Write(*out, m)
+	mdig, err := manifest.Write(assetDir, m)
 	if err != nil {
 		return fail(err)
 	}
@@ -229,7 +230,7 @@ func cmdRun(args []string) int {
 	}
 
 	// Verify before indexing: a failed product must never enter the index.
-	rep, err := verify.Check(*input, *out, *target, 0, verify.DefaultTolerances())
+	rep, err := verify.Check(*input, assetDir, *target, 0, verify.DefaultTolerances())
 	if err != nil {
 		return fail(err)
 	}
@@ -244,7 +245,7 @@ func cmdRun(args []string) int {
 	entry := index.Entry{
 		Content: dg.Content, Container: dg.Container, ParamsKey: paramsKey,
 		TrackTiming: dg.TrackTiming, TrackLayout: dg.TrackLayout,
-		Dir:            relDir(*out, *indexDir),
+		Dir:            relDir(assetDir, *indexDir),
 		ManifestDigest: mdig.SHA256,
 		Artifacts:      summary.Artifacts,
 		InputPath:      *input,
@@ -274,9 +275,22 @@ func cmdVerify(args []string) int {
 	if *indexDir == "" {
 		*indexDir = filepath.Join(*out, ".index")
 	}
+	asset, err := container.ReadFile(*input, container.DefaultLimits())
+	if err != nil {
+		return fail(err)
+	}
+	raw, err := os.ReadFile(*input)
+	if err != nil {
+		return fail(err)
+	}
+	dg, err := container.Compute(asset, raw)
+	if err != nil {
+		return fail(err)
+	}
+	assetDir := filepath.Join(*out, dg.Content[:16])
 	t := *target
 	if t == 0 {
-		if m, err := manifest.Read(*out); err == nil {
+		if m, err := manifest.Read(assetDir); err == nil {
 			t = m.TargetBPS
 		}
 	}
@@ -284,19 +298,14 @@ func cmdVerify(args []string) int {
 	// for the current content and parameters.
 	reused := 0
 	if store, err := index.Open(*indexDir); err == nil {
-		if a, err := container.ReadFile(*input, container.DefaultLimits()); err == nil {
-			raw, _ := os.ReadFile(*input)
-			if dg, err := container.Compute(a, raw); err == nil {
-				dirRel := relDir(*out, *indexDir)
-				for _, e := range store.FindByContent(dg.Content) {
-					if e.Dir == dirRel {
-						reused = 1
-					}
-				}
+		dirRel := relDir(assetDir, *indexDir)
+		for _, e := range store.FindByContent(dg.Content) {
+			if e.Dir == dirRel {
+				reused = 1
 			}
 		}
 	}
-	rep, err := verify.Check(*input, *out, t, reused, verify.DefaultTolerances())
+	rep, err := verify.Check(*input, assetDir, t, reused, verify.DefaultTolerances())
 	if err != nil {
 		return fail(err)
 	}

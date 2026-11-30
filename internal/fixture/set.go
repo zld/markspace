@@ -34,11 +34,22 @@ func sharedClip() Opts {
 	}
 }
 
-// Normal returns the baseline VFR fixture.
+// Normal returns the baseline VFR fixture. Durations pair up to 6000 ticks
+// and the final sample is 3000, summing to 45000 ticks (exactly 0.5 s) across
+// 15 samples with four distinct frame durations.
 func Normal() Opts {
 	o := sharedClip()
-	o.Durations = []uint32{3000, 3000, 6000, 3000, 4500, 3000, 7500, 3000, 3000, 6000, 3000, 4500, 3000, 3000, 6000}
-	// Durations sum to 45000 ticks = 0.5 s; keep total payload at 64 kbps.
+	o.Count = 0
+	o.Durations = []uint32{
+		1500, 4500,
+		2000, 4000,
+		3000, 3000,
+		1500, 4500,
+		2500, 3500,
+		3000, 3000,
+		2000, 4000,
+		3000,
+	}
 	o.TotalPayloadBytes = SetBytes
 	return o
 }
