@@ -196,6 +196,11 @@ var containerTypes = map[string]bool{
 	"moof": true, "traf": true, "mvex": true, "edts": true, "dinf": true,
 }
 
+// timingBoxes are the leaf boxes whose FullBox payloads go-mp4 decodes.
+var timingBoxes = map[string]bool{
+	"mfhd": true, "tfhd": true, "tfdt": true, "trun": true, "mdhd": true,
+}
+
 func writeStructRecord(w io.Writer, rec BoxRecord) {
 	var b [8]byte
 	binary.BigEndian.PutUint32(b[0:4], uint32(rec.Size))
@@ -216,8 +221,10 @@ func parseKnownBox(r *bytes.Reader, h *boxHeader, sample *SampleInfo,
 		if _, err := io.CopyN(payloadHash, r, int64(payloadSize)); err != nil {
 			return fault.New(fault.KindTruncated, file, int64(h.pos), "probe", err)
 		}
-	case "mfhd", "tfhd", "tfdt", "trun":
-		return unmarshalTiming(r, h, sample, file)
+	default:
+		if timingBoxes[h.typ] {
+			return unmarshalTiming(r, h, sample, file)
+		}
 	}
 	return nil
 }

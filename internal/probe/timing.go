@@ -15,6 +15,13 @@ import (
 func unmarshalTiming(r *bytes.Reader, h *boxHeader, s *SampleInfo, file string) error {
 	payloadSize := h.size - h.headerSize
 	switch h.typ {
+	case "mdhd":
+		var box mp4.Mdhd
+		if _, err := mp4.Unmarshal(r, payloadSize, &box, mp4.Context{}); err != nil {
+			return fault.New(fault.KindInvalidBox, file, int64(h.pos), "probe",
+				fmt.Errorf("mdhd: %w", err))
+		}
+		s.Timescale = box.Timescale
 	case "mfhd":
 		var box mp4.Mfhd
 		if _, err := mp4.Unmarshal(r, payloadSize, &box, mp4.Context{}); err != nil {

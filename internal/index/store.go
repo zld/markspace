@@ -64,6 +64,9 @@ func (s *Store) Save() error {
 		return fault.New(fault.KindCheckpoint, s.path, -1, "index", err)
 	}
 	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fault.New(fault.KindCheckpoint, s.path, -1, "index", err)
+	}
 	tmp, err := os.CreateTemp(dir, ".index-*.tmp")
 	if err != nil {
 		return fault.New(fault.KindCheckpoint, s.path, -1, "index", err)

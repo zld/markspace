@@ -129,6 +129,9 @@ func (s *State) Save() error {
 		return fault.New(fault.KindCheckpoint, s.path, -1, "checkpoint", err)
 	}
 	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fault.New(fault.KindCheckpoint, s.path, -1, "checkpoint", err)
+	}
 	tmp, err := os.CreateTemp(dir, ".checkpoint-*.tmp")
 	if err != nil {
 		return fault.New(fault.KindCheckpoint, s.path, -1, "checkpoint", err)

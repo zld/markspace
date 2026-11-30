@@ -72,10 +72,29 @@ func trun(durations []uint32) []byte {
 	return Box("trun", fullBox(0, 0x000100, body))
 }
 
+// mdhd carries the media timescale used by the probe for ms conversion.
+func mdhd(timescale uint32) []byte {
+	body := make([]byte, 20)
+	binary.BigEndian.PutUint32(body[0:4], 0)  // creation
+	binary.BigEndian.PutUint32(body[4:8], 0)  // modification
+	binary.BigEndian.PutUint32(body[8:12], timescale)
+	binary.BigEndian.PutUint32(body[12:16], 0) // duration
+	// language (und) + pre-defined
+	body[16], body[17], body[18] = 0x55, 0xC4, 0
+	return Box("mdhd", fullBox(0, 0, body))
+}
+
 // Build renders a complete CMAF fragment for spec.
 func Build(spec Spec) []byte {
 	var b bytes.Buffer
 	b.Write(Box("ftyp", append([]byte("iso5"), []byte{0, 0, 0, 1, 'i', 's', 'o', '5', 'd', 'a', 's', 'h'}...)))
+
+	// moov/trak/mdia/mdhd exposes the declared media timescale
+	if spec.Timescale != 0 {
+		mdia := Box("mdia", mdhd(spec.Timescale))
+		trak := Box("trak", mdia)
+		b.Write(Box("moov", trak))
+	}
 
 	defaultDur := uint32(0)
 	if len(spec.SampleDurations) > 0 {
