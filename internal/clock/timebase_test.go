@@ -1,6 +1,7 @@
 package clock
 
 import (
+	"math"
 	"math/big"
 	"testing"
 
@@ -160,5 +161,14 @@ func TestDriftApplySum(t *testing.T) {
 	_ = out
 	if total == 0 {
 		t.Fatalf("expected non-zero total correction")
+	}
+}
+
+func TestConvertRejectsOverflow(t *testing.T) {
+	if _, err := Canonical.Convert(math.MaxInt64, 1); !mserr.HasCode(err, mserr.OutOfBounds) {
+		t.Fatalf("expected OutOfBounds, got %v", err)
+	}
+	if _, err := Canonical.FrameTick(math.MaxInt64, Rate24); !mserr.HasCode(err, mserr.OutOfBounds) {
+		t.Fatalf("expected OutOfBounds, got %v", err)
 	}
 }
