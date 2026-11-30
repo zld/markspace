@@ -1,0 +1,7 @@
+# Generated demo data and local binaries
+.tmp/
+*.out
+
+# Go build/test artifacts
+*.test
+coverage.out
