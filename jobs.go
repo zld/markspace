@@ -42,7 +42,6 @@ type Result struct {
 	Files        Files
 	Analysis     *Analysis
 	Recovery     *RecoveryResult
-	Entries      []Entry
 	Manifest     *Manifest
 	ManifestRaw  []byte
 	ManifestSHA  string
@@ -50,7 +49,6 @@ type Result struct {
 	Plan         BudgetPlan
 	Resumed      bool
 	Interrupted  bool
-	SkippedWrite int
 	Code         int
 }
 
@@ -201,9 +199,7 @@ func (j *Job) Run(files Files, a *Analysis) (*Result, error) {
 	var budgetAnoms []AnomalyError
 	budgetAnoms = append(budgetAnoms, recovery.Budget.Anomalies...)
 	entries := BuildEntries(a.MediaAnomalies(), a.RTPAnomalies, budgetAnoms, recovery.StatusBy, recovery.Blocks, a.Media.Clusters)
-	res.Entries = entries
-
-	m := j.buildManifest(res, params, already)
+	m := j.buildManifest(res, params, entries)
 	raw, err := ManifestBytes(m)
 	if err != nil {
 		return nil, err
@@ -257,7 +253,7 @@ func (j *Job) checkpoint(cp *Checkpoint) error {
 var ErrStateError = errors.New("state error")
 
 // buildManifest assembles the deterministic manifest from the run.
-func (j *Job) buildManifest(res *Result, params Params, already map[string]bool) *Manifest {
+func (j *Job) buildManifest(res *Result, params Params, entries []Entry) *Manifest {
 	a := res.Analysis
 	rec := res.Recovery
 	sum := Summary{
@@ -274,7 +270,7 @@ func (j *Job) buildManifest(res *Result, params Params, already map[string]bool)
 		SkippedItems:      rec.Skipped,
 		FailedItems:       rec.Failed,
 		DeferredItems:     rec.Deferred,
-		DeferredIntervals: len(rec.Budget.Deferred),
+		DeferredIntervals: deferredEntryCount(entries),
 		// The estimate is what the planner projected it would copy (the sum
 		// of all validated intervals); spend is what was admitted under the
 		// budget. Their difference is the budget shortfall, not a rounding
@@ -292,11 +288,11 @@ func (j *Job) buildManifest(res *Result, params Params, already map[string]bool)
 		Seed:      j.cfg.Seed,
 		Params:    params,
 		Summary:   sum,
-		Entries:   res.Entries,
+		Entries:   entries,
 		Anomalies: allAnomalies(a, rec),
 	}
-	if len(rec.Budget.Deferred) > 0 {
-		m.Note = fmt.Sprintf("%d interval(s) deferred by budget", len(rec.Budget.Deferred))
+	if n := deferredEntryCount(entries); n > 0 {
+		m.Note = fmt.Sprintf("%d interval(s) deferred by budget", n)
 	}
 	return m
 }
