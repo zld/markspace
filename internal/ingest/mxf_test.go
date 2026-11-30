@@ -114,6 +114,25 @@ func TestParseMXFLengthOutOfRange(t *testing.T) {
 	}
 }
 
+func TestParseMXFNoZeroByteResync(t *testing.T) {
+	// An overlong triplet immediately followed by a valid key: recovery lands
+	// directly on the next key boundary, so no RESYNC_SKIP should be emitted.
+	bad := append(KeyMXFItem[:], EncodeBER(MaxKLVLength+1)...)
+	after := buildMXFItem(7, 300, 50, 26)
+	res, err := ParseMXF(append(bad, after...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 1 || res.Items[0].ItemID != 7 {
+		t.Fatalf("recovery failed: %+v", res.Items)
+	}
+	for _, d := range res.Damage {
+		if d.Code == CodeResync {
+			t.Fatalf("zero-byte resync should not be recorded: %+v", d)
+		}
+	}
+}
+
 func TestDecodeBERRoundTrip(t *testing.T) {
 	for _, v := range []int64{0, 1, 0x7f, 0x80, 0xff, 0x100, 0xffff, 1 << 20} {
 		enc := EncodeBER(v)

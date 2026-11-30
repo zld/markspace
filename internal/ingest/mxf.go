@@ -74,16 +74,23 @@ func ParseMXF(data []byte) (*MXFResult, error) {
 	return res, nil
 }
 
-// resync scans from pos for the next KLV prefix and records skipped bytes.
-// Returns len(data) when no further key exists.
+// resync scans from pos for the next KLV prefix. When bytes are actually
+// skipped a RESYNC_SKIP damage is recorded; landing directly on the next key
+// adds nothing. Returns len(data) when no further key exists.
 func (r *MXFResult) resync(data []byte, pos int) int {
 	for i := pos; i+16 <= len(data); i++ {
 		if hasKLVPrefix(data[i:]) {
-			r.Damage = append(r.Damage, Damage{CodeResync, int64(pos), fmt.Sprintf("skipped %d bytes to offset %d", i-pos, i)})
+			if i > pos {
+				r.Damage = append(r.Damage, Damage{CodeResync, int64(pos),
+					fmt.Sprintf("skipped %d bytes to offset %d", i-pos, i)})
+			}
 			return i
 		}
 	}
-	r.Damage = append(r.Damage, Damage{CodeResync, int64(pos), fmt.Sprintf("skipped %d trailing bytes", len(data)-pos)})
+	if len(data) > pos {
+		r.Damage = append(r.Damage, Damage{CodeResync, int64(pos),
+			fmt.Sprintf("skipped %d trailing bytes", len(data)-pos)})
+	}
 	return len(data)
 }
 
