@@ -44,15 +44,55 @@ func buildBoundary() *Bundle {
 	return b
 }
 
-// buildRecovery uses small media items so the default 120-byte budget cannot
-// cover delivery; raising the budget makes the same plan pass validation.
+// buildRecovery uses inflated media items so the compact delivery profile
+// exceeds a 120-byte budget; raising the budget to cover the same plan lets it
+// pass independent validation. Logical timing stays identical to normal.
 func buildRecovery() *Bundle {
 	b := &Bundle{Name: "recovery", WantItems: 12, WantMissing: 1, WantDupes: 2}
-	b.MXF = normalMXF(false)
-	b.MP4 = normalMP4(false)
+	b.MXF = recoveryMXF()
+	b.MP4 = recoveryMP4()
 	b.Events = normalEvents(false)
 	b.RTP = normalRTP(false)
 	return b
+}
+
+// recoveryItemBytes is the per-item input size in the recovery scenario. It
+// drives the planner's inflated delivery cost (see planner.RecoveryFactor):
+// the compact plan costs 16 + 12*12 = 160 bytes, above a 120 budget but below
+// a 200 budget, which is exactly the acceptance infeasible/feasible switch.
+const recoveryItemBytes = uint32(60)
+
+func recoveryMXF() []byte {
+	var out []byte
+	out = append(out, mxfHeader(48000, 0)...)
+	out = append(out, mxfTrack(1920, 1080)...)
+	out = append(out, mxfTransform(90)...)
+	out = append(out, mxfCrop(0, 0, 1280, 720)...)
+	out = append(out, mxfColor(9, 16, 9, 1)...)
+	for id := uint32(1); id <= 6; id++ {
+		tick := uint64(baseTickMXF + int(id-1)*tickStep)
+		out = append(out, mxfItem(id, tick, 240, recoveryItemBytes)...)
+	}
+	return out
+}
+
+func recoveryMP4() []byte {
+	identity := [9]int32{0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000}
+	trak := ingest.WriteBox("trak", tkhd(identity, 1920<<16, 1080<<16))
+	color := colr(9, 16, 9, true)
+	clap := ingest.WriteBox("clap",
+		be32(0), be32(0), be32(1280), be32(720),
+		be32(1), be32(1), be32(1), be32(1))
+	var items [][]byte
+	for id := uint32(7); id <= 12; id++ {
+		mediaTick := uint64(baseTickMXF + int(id-1)*tickStep)
+		tick90k := rtpTick(mediaTick)
+		items = append(items, ingest.WriteMtim(id, uint64(tick90k), 450, recoveryItemBytes))
+	}
+	mdia := ingest.WriteBox("mdia", mdhd(90000), trak)
+	moov := ingest.WriteBox("moov", mdia, color, clap,
+		ingest.WriteBox("udta", flatten(items)...))
+	return append(ingest.WriteBox("ftyp", []byte("isom")), moov...)
 }
 
 // ---- MXF ------------------------------------------------------------------

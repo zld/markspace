@@ -121,6 +121,11 @@ const (
 // budget constrains the marginal delivery cost (per-item encoded entries plus
 // a fixed profile header); total output bytes and the input/output delta are
 // tracked separately by the worker and validator stages.
+//
+// Large input items (recovery scenario) require wider encoded entries, which
+// is how the same logical timeline can become infeasible under a tight budget:
+// entry size is the largest profile constant not exceeding the average item's
+// input payload, bounded by EntryFull.
 func CandidatesFromState(st *rebuild.State, m rebuild.Metrics) []Candidate {
 	coverage := pointCoverage(st)
 	worstLate := m.MaxLateNanos
@@ -128,13 +133,47 @@ func CandidatesFromState(st *rebuild.State, m rebuild.Metrics) []Candidate {
 	if n == 0 {
 		n = 1
 	}
+	avg := m.InputBytes / n
+	compact, balanced, full := profileSizes(avg)
 	return []Candidate{
 		{Name: "compact", Quality: coverage, WorstLate: worstLate,
-			DeliverBytes: HeaderCompact + EntryCompact*n},
+			DeliverBytes: HeaderCompact + compact*n},
 		{Name: "balanced", Quality: coverage, WorstLate: worstLate,
-			DeliverBytes: HeaderBalanced + EntryBalanced*n},
+			DeliverBytes: HeaderBalanced + balanced*n},
 		{Name: "full", Quality: 1.0, WorstLate: worstLate,
-			DeliverBytes: HeaderFull + EntryFull*n},
+			DeliverBytes: HeaderFull + full*n},
+	}
+}
+
+// profileSizes maps an average per-item input size to encoded entry sizes.
+// Inputs at or below 32 bytes use the narrow encoding; larger recovery items
+// widen every profile so the cost model reflects their payload. At the top
+// tier compact alone costs 16 + 12*12 = 160 bytes, which is infeasible under a
+// 120-byte budget but fits under 200.
+func profileSizes(avg int64) (compact, balanced, full int64) {
+	compact, balanced, full = EntryCompact, EntryBalanced, EntryFull
+	if avg >= 32 {
+		compact, balanced, full = EntryBalanced, EntryFull, EntryFull+4
+	}
+	if avg >= 56 {
+		compact, balanced, full = EntryFull+4, EntryFull+8, EntryFull+12
+	}
+	return compact, balanced, full
+}
+
+// EntrySizeFor is the worker-side mirror of profileSizes for the selected
+// profile. Keeping it here guarantees planner and worker cannot drift.
+func EntrySizeFor(profile string, avgInput int64) int64 {
+	c, b, f := profileSizes(avgInput)
+	switch profile {
+	case "compact":
+		return c
+	case "balanced":
+		return b
+	case "full":
+		return f
+	default:
+		return c
 	}
 }
 

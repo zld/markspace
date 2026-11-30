@@ -44,19 +44,17 @@ type Result struct {
 	TotalOutputBytes int64 `json:"total_output_bytes"`
 }
 
-// entrySize returns the per-item encoded size for a delivery profile. It must
-// match planner's Entry* constants so planned and produced bytes agree.
-func entrySize(profile string) int64 {
-	switch profile {
-	case "compact":
-		return planner.EntryCompact
-	case "balanced":
-		return planner.EntryBalanced
-	case "full":
-		return planner.EntryFull
-	default:
-		return planner.EntryCompact
+// averageInput returns the mean per-item input byte size used to select the
+// encoded entry width.
+func averageInput(st *rebuild.State) int64 {
+	if len(st.Points) == 0 {
+		return 0
 	}
+	var total int64
+	for _, pt := range st.Points {
+		total += pt.InputBytes
+	}
+	return total / int64(len(st.Points))
 }
 
 // headerSize returns the fixed profile header, matching planner.Header*.
@@ -74,7 +72,8 @@ func headerSize(profile string) int64 {
 }
 
 // Run executes one entry per timeline point using at most workers goroutines.
-// workers is clamped to [1, ingest.MaxWorkers].
+// workers is clamped to [1, ingest.MaxWorkers]. The per-item encoded size is
+// taken from planner.EntrySizeFor so planned and produced bytes always agree.
 func Run(st *rebuild.State, plan *planner.Plan, workers int) *Result {
 	if workers < 1 {
 		workers = 1
@@ -87,7 +86,8 @@ func Run(st *rebuild.State, plan *planner.Plan, workers int) *Result {
 		return res
 	}
 	res.Profile = plan.Selected.Name
-	size := entrySize(plan.Selected.Name)
+	avgInput := averageInput(st)
+	size := planner.EntrySizeFor(plan.Selected.Name, avgInput)
 
 	type slot struct {
 		index int
