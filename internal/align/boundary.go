@@ -175,11 +175,15 @@ type Segment struct {
 	Ticks   []TickRef `json:"ticks"`
 }
 
-// Segments converts boundaries into segments. The final segment ends at
-// endNS, chosen by the caller as the earliest common media end.
+// Segments converts boundaries into a closed segment list. The final
+// segment ends at endNS, chosen by the caller as the earliest common media
+// end; boundaries at or after that end are dropped.
 func (r Result) Segments(endNS int64) []Segment {
 	segs := make([]Segment, 0, len(r.Boundaries))
 	for i, b := range r.Boundaries {
+		if b.TimeNS >= endNS {
+			break
+		}
 		end := endNS
 		if i+1 < len(r.Boundaries) {
 			end = r.Boundaries[i+1].TimeNS
