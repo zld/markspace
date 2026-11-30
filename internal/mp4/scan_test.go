@@ -228,3 +228,28 @@ func TestScanNeverPanicsOnTruncation(t *testing.T) {
 		}()
 	}
 }
+
+func TestScanCTTSComposition(t *testing.T) {
+	// A ctts that delays every sample by 1500 media units must appear only
+	// in Composition, not Decode.
+	spec := videoSpec(10)
+	spec.CompositionDelay = 1500
+	data, err := fixture.GenerateMP4(fixture.MP4Options{
+		Tracks: []fixture.TrackSpec{spec}, Seed: 1, StartWithMoov: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tl, err := scanBytes(t, data)
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	for i, s := range tl.Tracks[0].Samples {
+		if s.Decode != int64(i)*3000 {
+			t.Fatalf("sample %d decode=%d want %d", i, s.Decode, i*3000)
+		}
+		if s.Composition != int64(i)*3000+1500 {
+			t.Fatalf("sample %d composition=%d want %d", i, s.Composition, i*3000+1500)
+		}
+	}
+}

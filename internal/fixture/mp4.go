@@ -383,6 +383,10 @@ func writeStblTables(w *boxWriter, spec TrackSpec, tbl []stblTables, empty bool)
 	}
 	// stts
 	w.fullBox("stts", 0, 0, cat(u32(uint32(len(stts)/2)), u32s(stts)))
+	// ctts (version 0) with one entry when every sample is delayed equally.
+	if spec.CompositionDelay > 0 && !empty {
+		w.fullBox("ctts", 0, 0, cat(u32(1), u32(uint32(frames)), u32(spec.CompositionDelay)))
+	}
 	// stsc: one sample per chunk, single entry.
 	var stsc []uint32
 	if !empty {

@@ -26,6 +26,10 @@ type TrackSpec struct {
 	Height uint16
 	// SampleSize is the number of payload bytes per sample.
 	SampleSize uint32
+	// CompositionDelay, when positive, adds a one-entry ctts so every
+	// sample's presentation time follows its decode time by this many
+	// media-timescale units. It exercises B-frame-style reorder handling.
+	CompositionDelay uint32
 }
 
 // spec defaults and validation.
