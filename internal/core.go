@@ -247,3 +247,8 @@ func SortFindings(fs []Finding) {
 		return a.Detail < b.Detail
 	})
 }
+
+// Equal reports whether two rational clock rates are the same value.
+func (r Rational) Equal(o Rational) bool {
+	return r.Reduced() == o.Reduced()
+}
