@@ -178,3 +178,23 @@ func makeTrack(name string, keys []int64, shift int64) *mp4.Track {
 	}
 	return tr
 }
+
+func TestBuildPlanEndpointOnlyRangeFails(t *testing.T) {
+	// Both renditions share cuts at 0 and 90000. A requested range of exactly
+	// [0,90000) has no interior cut, so the aligner must fail rather than
+	// emit one trivial segment; a wider range is fine.
+	r := []Rendition{
+		{Name: "a", Keyframes: []int64{0, 90000}, Start: 0, End: 180000},
+		{Name: "b", Keyframes: []int64{0, 90000}, Start: 0, End: 180000},
+	}
+	if _, err := BuildPlan(r, 0, 90000, DefaultLimits()); !mserr.HasCode(err, mserr.NoCommonKeyframe) {
+		t.Fatalf("expected NoCommonKeyframe, got %v", err)
+	}
+	plan, err := BuildPlan(r, 0, 180000, DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Segments) != 2 {
+		t.Fatalf("segments=%d want 2", len(plan.Segments))
+	}
+}
