@@ -321,3 +321,70 @@ func TestAlignDoesNotReuseCuts(t *testing.T) {
 		t.Fatalf("b's last fragment (moof 2000) was dropped: %v", seen)
 	}
 }
+
+// emsgBoxV0 builds a version-0 emsg whose start is a delta from the enclosing
+// fragment. Wire order follows mp4.Emsg: v0/1 + flags, then presentation field,
+// then duration/id, then scheme/value/message.
+func emsgBoxV0(timescale uint32, delta uint32, msg []byte) []byte {
+	payload := []byte{0, 0, 0, 0}
+	payload = append(payload, []byte("urn:v0\x00")...)
+	payload = append(payload, []byte("x\x00")...)
+	payload = append(payload, u32len(int(timescale))...)
+	payload = append(payload, u32len(int(delta))...)
+	payload = append(payload, u32len(100)...) // duration
+	payload = append(payload, u32len(7)...)   // id
+	payload = append(payload, msg...)
+	return testBox("emsg", payload)
+}
+
+func TestEmsgV0AnchorsToFragmentBase(t *testing.T) {
+	spec := fixture.TrackSpec{Handler: "vide", TrackID: 1, Timescale: 90000, FrameDur: 3000, Frames: 4, FragFrames: 1, KeyEvery: 1}
+	base := fixture.BuildRepresentation(spec, fixture.NewRNG(1))
+	// The last fragment's base is 3*3000 = 9000 (90 kHz). A delta of 4500
+	// in the same timescale must land at 13500, not 4500.
+	data := append([]byte{}, base.Data...)
+	data = append(data, emsgBoxV0(90000, 4500, []byte("hi"))...)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "v0.mp4")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, issues, err := ParseFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issues.Fatal() {
+		t.Fatalf("unexpected fatal: %v", issues.Err())
+	}
+	if len(p.Emsgs) != 1 {
+		t.Fatalf("emsgs=%d", len(p.Emsgs))
+	}
+	if got := p.Emsgs[0].Start; got != 13500 {
+		t.Fatalf("v0 start=%d, want 13500 (fragment base 9000 + delta 4500)", got)
+	}
+}
+
+func TestEmsgV0WithoutFragmentBaseIsFatal(t *testing.T) {
+	// A file with an emsg but no preceding moof has no anchor.
+	payload := []byte{0, 0, 0, 0}
+	payload = append(payload, []byte("urn:x\x00")...)
+	payload = append(payload, []byte("v\x00")...)
+	payload = append(payload, u32len(1000)...)
+	payload = append(payload, u32len(250)...)
+	payload = append(payload, u32len(10)...)
+	payload = append(payload, u32len(1)...)
+	payload = append(payload, "m"...)
+	ftyp := testBox("ftyp", append([]byte("iso5"), 0, 0, 0, 0))
+	dir := t.TempDir()
+	path := filepath.Join(dir, "noanchor.mp4")
+	if err := os.WriteFile(path, append(ftyp, testBox("emsg", payload)...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, issues, err := ParseFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !issues.Fatal() {
+		t.Fatal("v0 emsg without a fragment anchor must be fatal, not treated as absolute")
+	}
+}
