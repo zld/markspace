@@ -173,10 +173,14 @@ func HashSegments(segs []Segment, data []byte) error {
 }
 
 // ExportRTP packetises each segment, assigns contiguous sequence numbers and
-// returns the packets. Packet boundaries are chosen at unit boundaries where
-// possible and never inside a unit header.
+// returns the packets. A cut that would land inside a unit header is moved
+// forward to the end of that header, so a receiver can always resynchronise
+// on a packet start.
 func ExportRTP(segs []Segment, st *codec.Stream, data []byte, opts Options) error {
 	opts = opts.normalized()
+	if opts.MTU < 1 {
+		return fault.New(fault.CodeSegmentOversize, fault.OffsetUnknown, "MTU must be positive")
+	}
 	seq := opts.StartSeq
 	for i := range segs {
 		s := &segs[i]
@@ -187,49 +191,36 @@ func ExportRTP(segs []Segment, st *codec.Stream, data []byte, opts Options) erro
 		s.Packets = s.Packets[:0]
 		ts := opts.StartTime + uint32(s.Timestamp)
 		pos := s.Offset
-		unitIdx := s.FirstUnit
 		for pos < s.End() {
-			unit := findUnit(st, unitIdx, pos)
-			limit := s.End()
-			if limit-pos > int64(opts.MTU) {
-				limit = pos + int64(opts.MTU)
+			limit := pos + int64(opts.MTU)
+			if limit > s.End() {
+				limit = s.End()
 			}
-			// Never end in the middle of a unit header.
-			if unit != nil {
-				hdrEnd := unit.Offset + unit.HeaderSize
-				if pos < hdrEnd && limit < hdrEnd {
+			// Move a cut that lands inside a unit header to the header end.
+			for ui := s.FirstUnit; ui <= s.LastUnit; ui++ {
+				u := st.Units[ui]
+				hdrEnd := u.Offset + u.HeaderSize
+				if limit > u.Offset && limit < hdrEnd {
 					limit = hdrEnd
+					break
+				}
+				if u.Offset > limit {
+					break
 				}
 			}
-			size := int(limit - pos)
-			if size <= 0 {
+			if limit <= pos || limit > s.End() {
 				return fault.New(fault.CodeSegmentRTPBoundary, pos,
 					"segment %d produced a non-positive packet", s.Index)
 			}
+			size := int(limit - pos)
 			pkt := Packet{Sequence: seq, Offset: pos - s.Offset, Size: size, Timestamp: ts}
 			pkt.Hash = sha256.Sum256(data[pos:limit])
 			s.Packets = append(s.Packets, pkt)
 			seq++
 			pos = limit
-			for unitIdx < len(st.Units) && st.Units[unitIdx].End() <= pos {
-				unitIdx++
-			}
 		}
 		if len(s.Packets) > 0 {
 			s.Packets[len(s.Packets)-1].Marker = true
-		}
-	}
-	return nil
-}
-
-func findUnit(st *codec.Stream, start int, pos int64) *codec.Unit {
-	for i := start; i < len(st.Units); i++ {
-		u := &st.Units[i]
-		if pos >= u.Offset && pos < u.End() {
-			return u
-		}
-		if u.Offset > pos {
-			return nil
 		}
 	}
 	return nil

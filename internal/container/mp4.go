@@ -55,6 +55,7 @@ type Track struct {
 	Handler     string
 	Codec       codec.Kind
 	SampleEntry string
+	CodecKnown  bool
 	Width       uint32
 	Height      uint32
 	Timescale   uint32
@@ -74,10 +75,10 @@ type File struct {
 	MdatOffset int64
 }
 
-// VideoTrack returns the first track with a video handler.
+// VideoTrack returns the first video handler track with a supported codec.
 func (f *File) VideoTrack() (Track, bool) {
 	for _, t := range f.Tracks {
-		if t.Handler == "vide" {
+		if t.Handler == "vide" && t.CodecKnown {
 			return t, true
 		}
 	}
@@ -110,6 +111,7 @@ type boxRef struct {
 	hdr    int64
 	typ    mp4.BoxType
 	parent int64
+	extend bool
 }
 
 func (b boxRef) payload() int64 { return b.off + b.hdr }
@@ -144,7 +146,7 @@ func listBoxes(r io.ReadSeeker, start, end int64, parent int64) ([]boxRef, error
 			return nil, fault.New(fault.CodeContainerTruncated, pos,
 				"box %s size %d runs past parent end %d", bi.Type, size, end)
 		}
-		out = append(out, boxRef{off: pos, size: size, hdr: hdr, typ: bi.Type, parent: parent})
+		out = append(out, boxRef{off: pos, size: size, hdr: hdr, typ: bi.Type, parent: parent, extend: bi.ExtendToEOF})
 		pos += size
 	}
 	return out, nil
@@ -387,6 +389,11 @@ func parseStbl(r io.ReadSeeker, stbl boxRef, tr *Track) error {
 	if tr.SampleEntry == "" {
 		return fault.New(fault.CodeContainerMissingBox, stblOff, "stbl has no stsd")
 	}
+	if !tr.CodecKnown {
+		// Nothing else in this track can be validated, and its media data is
+		// irrelevant to the video pipeline.
+		return nil
+	}
 	if stts == nil || stsc == nil || stsz == nil {
 		return fault.New(fault.CodeContainerMissingBox, stblOff, "stbl needs stts, stsc and stsz")
 	}
@@ -408,9 +415,13 @@ func parseStsd(r io.ReadSeeker, stsd boxRef, tr *Track) error {
 	}
 	for _, k := range kids {
 		name := k.typ.String()
+		if tr.SampleEntry == "" {
+			tr.SampleEntry = name
+		}
 		switch name {
 		case "avc1", "hvc1", "hev1", "av01":
 			tr.SampleEntry = name
+			tr.CodecKnown = true
 			switch name {
 			case "avc1":
 				tr.Codec = codec.H264
@@ -443,8 +454,9 @@ func parseStsd(r io.ReadSeeker, stsd boxRef, tr *Track) error {
 			return nil
 		}
 	}
-	return fault.New(fault.CodeContainerBadBox, stsd.off,
-		"no supported sample entry (%d entries)", len(kids))
+	// Unsupported sample entries (audio, subtitles, unknown codecs) are
+	// tolerated: only a video track with a supported entry is required.
+	return nil
 }
 
 func parseConfigBox(r io.ReadSeeker, b boxRef, tr *Track) error {

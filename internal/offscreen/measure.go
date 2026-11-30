@@ -96,6 +96,14 @@ type Options struct {
 	Scale     clock.Scale // timeline scale for alignment error, default 90000
 	FrameStep clock.Ticks // expected frame duration in Scale; 0 skips alignment
 	CorruptAt int64
+	// Format overrides stream demuxing, e.g. "h264", "hevc" or "obu".
+	Format string
+	// AllowPartial keeps the frames decoded before an error. Callers that
+	// need a usable answer from a damaged stream set this and inspect the
+	// error separately.
+	AllowPartial bool
+	// AudioOnly measures loudness and nothing else.
+	AudioOnly bool
 	Timeout   int
 }
 
@@ -112,6 +120,12 @@ func Measure(ctx context.Context, opts Options) (*Report, error) {
 		return nil, fault.Wrap(fault.CodeDecodeFailed, fault.OffsetUnknown, err, "ffmpeg not found")
 	}
 	rep := &Report{CorruptAt: opts.CorruptAt, CorruptFrame: -1}
+	if opts.AudioOnly {
+		if err := measureLoudness(ctx, opts, rep); err != nil {
+			return nil, err
+		}
+		return rep, nil
+	}
 	if err := measureVideo(ctx, opts, rep); err != nil {
 		return nil, err
 	}
@@ -124,22 +138,30 @@ func Measure(ctx context.Context, opts Options) (*Report, error) {
 func measureVideo(ctx context.Context, opts Options, rep *Report) error {
 	// Decode to raw gray so pixel statistics can be computed here rather than
 	// parsed from a secondary command.
-	args := []string{
-		"-hide_banner", "-nostdin", "-loglevel", "error", "-i", opts.Path,
+	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
+	if opts.Format != "" {
+		args = append(args, "-f", opts.Format)
+	}
+	args = append(args,
+		"-i", opts.Path,
 		"-map", "0:v:0", "-fps_mode", "passthrough",
 		"-vf", "scale=in_range=full:out_range=full,format=gray",
 		"-f", "rawvideo", "-pix_fmt", "gray", "pipe:1",
-	}
+	)
 	out, dia, err := run(ctx, opts.Tools.ffmpeg(), args)
-	if err != nil {
+	if err != nil && !opts.AllowPartial {
 		if opts.CorruptAt >= 0 {
 			return fault.Wrap(fault.CodeDecodeFailed, opts.CorruptAt, err,
 				"decode failed at corrupted input offset")
 		}
 		return err
 	}
+	decodeErr := err
 	w, h, fpsNum, fpsDen, err := probeVideo(ctx, opts)
 	if err != nil {
+		if decodeErr != nil {
+			return decodeErr
+		}
 		return err
 	}
 	if w <= 0 || h <= 0 {
@@ -154,6 +176,9 @@ func measureVideo(ctx context.Context, opts Options, rep *Report) error {
 	}
 	count := len(out) / frameSize
 	if count == 0 {
+		if decodeErr != nil {
+			return decodeErr
+		}
 		return fault.New(fault.CodeDecodeFailed, fault.OffsetUnknown, "decoder produced no frames: %s", dia)
 	}
 	step := opts.FrameStep
@@ -209,12 +234,15 @@ func measureVideo(ctx context.Context, opts Options, rep *Report) error {
 }
 
 func probeVideo(ctx context.Context, opts Options) (w, h, fpsNum, fpsDen int, err error) {
-	args := []string{
-		"-hide_banner", "-loglevel", "error",
+	args := []string{"-hide_banner", "-loglevel", "error"}
+	if opts.Format != "" {
+		args = append(args, "-f", opts.Format)
+	}
+	args = append(args,
 		"-select_streams", "v:0",
 		"-show_entries", "stream=width,height,r_frame_rate",
 		"-of", "default=noprint_wrappers=1:nokey=0", opts.Path,
-	}
+	)
 	out, _, err := run(ctx, opts.Tools.ffprobe(), args)
 	if err != nil {
 		return 0, 0, 0, 0, err
@@ -253,7 +281,9 @@ func measureLoudness(ctx context.Context, opts Options, rep *Report) error {
 	_, dia, err := run(ctx, opts.Tools.ffmpeg(), args)
 	if err != nil {
 		// Missing audio is not a measurement failure for a video-only fixture.
-		if strings.Contains(dia, "matches no streams") || strings.Contains(dia, "does not contain any stream") {
+		if strings.Contains(dia, "matches no streams") ||
+			strings.Contains(dia, "does not contain any stream") ||
+			strings.Contains(dia, "Invalid argument") {
 			return nil
 		}
 		return fault.Wrap(fault.CodeLoudness, opts.CorruptAt, err, "loudness measurement failed")

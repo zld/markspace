@@ -164,9 +164,13 @@ func parseOBU(data []byte, kind Kind, limit Limit) (*Stream, error) {
 			st.SeqHeader = data[start : pos+int(size)]
 			unit.Type, unit.ParamSet = UnitParamSet, true
 		case obuFrame, obuFrameHeader:
+			// Mid-governed fragments (for example a temporal unit extracted
+			// without its sequence header) cannot be classified. They are
+			// valid OBU boundaries, so they are kept as "other" rather than
+			// rejected; the full stream still requires a sequence header.
 			if !seq.present {
-				return nil, fault.New(fault.CodeStreamBadHeader, int64(start),
-					"frame OBU before sequence header")
+				unit.Type = UnitOther
+				break
 			}
 			key, shown, err := frameIsKey(payload, seq.reducedStill)
 			if err != nil {
