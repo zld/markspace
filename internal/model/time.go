@@ -40,6 +40,33 @@ func (i Instant) rat() *big.Rat {
 	return r
 }
 
+// Seconds returns the exact value of the instant in seconds. The base must
+// be valid.
+func (i Instant) Seconds() (*big.Rat, error) {
+	if err := i.Base.Validate(); err != nil {
+		return nil, err
+	}
+	return i.rat(), nil
+}
+
+// FromSeconds converts an exact rational number of seconds into the target
+// base. The value must be exactly representable and fit in int64.
+func FromSeconds(r *big.Rat, target Timebase) (Instant, error) {
+	if err := target.Validate(); err != nil {
+		return Instant{}, err
+	}
+	scaled := new(big.Rat).Mul(r, new(big.Rat).SetInt64(target.Den))
+	scaled.Quo(scaled, new(big.Rat).SetInt64(target.Num))
+	if !scaled.IsInt() {
+		return Instant{}, fmt.Errorf("value %s not representable in base %s", r.RatString(), target)
+	}
+	q := scaled.Num()
+	if !q.IsInt64() {
+		return Instant{}, fmt.Errorf("value %s overflows int64 in base %s", r.RatString(), target)
+	}
+	return Instant{Ticks: q.Int64(), Base: target}, nil
+}
+
 // Convert re-expresses the instant in the target base. The conversion must
 // be exact and fit in int64, otherwise an error is returned.
 func (i Instant) Convert(target Timebase) (Instant, error) {
