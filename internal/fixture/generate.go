@@ -93,13 +93,22 @@ type Injections struct {
 	Bandwidth    bool `json:"bandwidth"`
 }
 
-// All returns every injection enabled.
+// All returns every media-level injection enabled. Checkpoint damage is not
+// a media edit; it is requested explicitly with --corrupt-checkpoint (or the
+// corrupt-checkpoint item in --inject), which lets a plain `--inject all
+// --resume` always observe a clean resume.
 func All() Injections {
 	return Injections{
 		Reorder: true, Duplicates: true, BurstLoss: true, PCRWrap: true,
-		PSICRCOr: true, PSIVersion: true, Truncated: true,
-		CorruptCheck: true, Bandwidth: true,
+		PSICRCOr: true, PSIVersion: true, Truncated: true, Bandwidth: true,
 	}
+}
+
+// AllWithCheckpoint returns All plus checkpoint damage.
+func AllWithCheckpoint() Injections {
+	in := All()
+	in.CorruptCheck = true
+	return in
 }
 
 // ParseInjections parses a comma-separated list such as "all" or
@@ -108,17 +117,21 @@ func ParseInjections(s string) (Injections, error) {
 	switch s {
 	case "", "none":
 		return Injections{}, nil
-	case "all":
-		return All(), nil
-	case "media":
-		// Every media-level class, but not checkpoint damage, which the
-		// demo applies with its own flag.
-		in := All()
-		in.CorruptCheck = false
-		return in, nil
 	}
 	var in Injections
 	for _, part := range splitList(s) {
+		if part == "all" {
+			all := All()
+			in.Reorder = in.Reorder || all.Reorder
+			in.Duplicates = in.Duplicates || all.Duplicates
+			in.BurstLoss = in.BurstLoss || all.BurstLoss
+			in.PCRWrap = in.PCRWrap || all.PCRWrap
+			in.PSICRCOr = in.PSICRCOr || all.PSICRCOr
+			in.PSIVersion = in.PSIVersion || all.PSIVersion
+			in.Truncated = in.Truncated || all.Truncated
+			in.Bandwidth = in.Bandwidth || all.Bandwidth
+			continue
+		}
 		switch part {
 		case "reorder":
 			in.Reorder = true

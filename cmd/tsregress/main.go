@@ -116,8 +116,7 @@ func cmdDemo(args []string) int {
 	}
 	// The checkpoint injection class is not a media edit: it means "after
 	// writing the index, damage one committed block" so the same command
-	// line exercises recovery. It implies checkpoint damage without needing
-	// a second flag.
+	// line exercises recovery.
 	if injections.CorruptCheck {
 		opt.corruptCheck = true
 	}
