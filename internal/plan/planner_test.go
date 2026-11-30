@@ -204,3 +204,33 @@ func TestQualityModelMonotone(t *testing.T) {
 		prev = modelled
 	}
 }
+
+func TestPlanIsDeterministic(t *testing.T) {
+	m := baseManifest()
+	metrics := Metrics{QualityFloor: 0.92, MaxBitrate: 9_000_000, BudgetMs: 250_000}
+	first, err := Plan(m, nil, metrics)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		again, err := Plan(m, nil, metrics)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again.TotalBitrate != first.TotalBitrate || again.EstimateMs != first.EstimateMs {
+			t.Fatalf("run %d differs: %+v vs %+v", i, again, first)
+		}
+		if len(again.Tracks) != len(first.Tracks) {
+			t.Fatalf("run %d track count", i)
+		}
+		for j := range again.Tracks {
+			if again.Tracks[j].CRF != first.Tracks[j].CRF ||
+				again.Tracks[j].TargetBitrate != first.Tracks[j].TargetBitrate {
+				t.Fatalf("run %d track %d differs", i, j)
+			}
+		}
+		if strings.Join(again.Unmet, "|") != strings.Join(first.Unmet, "|") {
+			t.Fatalf("run %d unmet differs", i)
+		}
+	}
+}
