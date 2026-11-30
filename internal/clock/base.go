@@ -58,9 +58,9 @@ func (r Rat) Den() int64 {
 // Add returns r+o as an exact fraction (big.Int intermediate avoids overflow).
 func (r Rat) Add(o Rat) Rat {
 	n := big.NewInt(r.num)
-	d := big.NewInt(r.den)
+	d := big.NewInt(r.Den())
 	on := big.NewInt(o.num)
-	od := big.NewInt(o.den)
+	od := big.NewInt(o.Den())
 	num := new(big.Int).Add(new(big.Int).Mul(n, od), new(big.Int).Mul(on, d))
 	den := new(big.Int).Mul(d, od)
 	return fromBig(num, den)
@@ -69,9 +69,9 @@ func (r Rat) Add(o Rat) Rat {
 // Sub returns r-o.
 func (r Rat) Sub(o Rat) Rat {
 	n := big.NewInt(r.num)
-	d := big.NewInt(r.den)
+	d := big.NewInt(r.Den())
 	on := big.NewInt(o.num)
-	od := big.NewInt(o.den)
+	od := big.NewInt(o.Den())
 	num := new(big.Int).Sub(new(big.Int).Mul(n, od), new(big.Int).Mul(on, d))
 	den := new(big.Int).Mul(d, od)
 	return fromBig(num, den)
@@ -82,15 +82,15 @@ func (r Rat) MulInt(v int64) Rat {
 	if v == 0 || r.num == 0 {
 		return Zero()
 	}
-	return New(r.num*v, r.den)
+	return New(r.num*v, r.Den())
 }
 
 // Cmp returns -1, 0, 1 comparing r and o exactly.
 func (r Rat) Cmp(o Rat) int {
 	l := big.NewInt(r.num)
-	l.Mul(l, big.NewInt(o.den))
+	l.Mul(l, big.NewInt(o.Den()))
 	right := big.NewInt(o.num)
-	right.Mul(right, big.NewInt(r.den))
+	right.Mul(right, big.NewInt(r.Den()))
 	return l.Cmp(right)
 }
 
@@ -99,8 +99,8 @@ func (r Rat) IsZero() bool { return r.num == 0 }
 
 // Floor returns the greatest integer <= r.
 func (r Rat) Floor() int64 {
-	q := r.num / r.den
-	if r.num < 0 && r.num%r.den != 0 {
+	q := r.num / r.Den()
+	if r.num < 0 && r.num%r.Den() != 0 {
 		q--
 	}
 	return q
@@ -124,14 +124,14 @@ func fromBig(num, den *big.Int) Rat {
 		num.Neg(num)
 		den.Neg(den)
 	}
+	if num.Sign() == 0 {
+		return Zero()
+	}
 	g := new(big.Int).GCD(nil, nil, new(big.Int).Abs(num), den)
 	num.Quo(num, g)
 	den.Quo(den, g)
 	if !num.IsInt64() || !den.IsInt64() {
 		panic("clock: rational overflow")
-	}
-	if num.Sign() == 0 {
-		return Zero()
 	}
 	return Rat{num.Int64(), den.Int64()}
 }
