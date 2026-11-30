@@ -102,6 +102,15 @@ func AlignRepresentations(reps []Representation, opts AlignOptions) ([]SegmentPl
 		return nil, issues, errors.New("media: reference representation has no keyframe cuts")
 	}
 
+	// Assign cuts per representation with a monotonic, one-to-one cursor. A
+	// nearest-only search would let one cut satisfy two adjacent rows (and
+	// leave another cut unused), so each representation's keyframe cuts are
+	// consumed in ascending order and never reused.
+	ali := make(map[string]*cutCursor, len(reps))
+	for _, r := range reps {
+		ali[r.Name] = newCutCursor(r, slack)
+	}
+
 	plans := make([]SegmentPlan, 0, len(cands))
 	for i, cut := range cands {
 		plan := SegmentPlan{Index: i, Start: cut, Members: map[string]Cut{}}
@@ -119,14 +128,14 @@ func AlignRepresentations(reps []Representation, opts AlignOptions) ([]SegmentPl
 			plan.End = end
 		}
 		for _, r := range reps {
-			c, ok, err := snapCut(r, cut, slack)
+			c, ok, err := ali[r.Name].take(cut)
 			if err != nil {
 				return nil, issues, err
 			}
 			if !ok {
 				iss := timeline.NewIssue(timeline.CodeManifestAbsent, timeline.SeverityFatal,
 					timeline.SourceLoc{Path: r.Path, Track: r.Name},
-					"representation %q has no keyframe within %d frame(s) of %s",
+					"representation %q has no unused keyframe within %d frame(s) of %s",
 					r.Name, slack, cut)
 				plan.Issues = append(plan.Issues, iss)
 				issues.Add(iss)
@@ -136,40 +145,83 @@ func AlignRepresentations(reps []Representation, opts AlignOptions) ([]SegmentPl
 		}
 		plans = append(plans, plan)
 	}
+	// Any keyframe cut that no row consumed would be dropped from the
+	// manifest. That is only acceptable when the plan grid intentionally
+	// omits it (an extra keyframe inside a segment); a cut that sits on a
+	// plan boundary but was skipped is a defect and is reported.
+	for _, r := range reps {
+		if remaining := ali[r.Name].unused(); remaining > 0 {
+			issues.Add(timeline.NewIssue(timeline.CodeManifestAbsent, timeline.SeverityWarning,
+				timeline.SourceLoc{Path: r.Path, Track: r.Name},
+				"representation %q has %d keyframe cut(s) not on the plan grid", r.Name, remaining))
+		}
+	}
 	return plans, issues, nil
 }
 
-// snapCut finds the keyframe fragment of r nearest to target and returns it
-// only if the distance is within slack frames.
-func snapCut(r Representation, target timeline.Rational, slack int) (Cut, bool, error) {
+// cutCursor hands out a representation's keyframe cuts in ascending order,
+// at most once each, so adjacent plan rows cannot share a cut.
+type cutCursor struct {
+	cuts  []Cut
+	limit timeline.Rational // slack * frame duration
+	next  int
+}
+
+func newCutCursor(r Representation, slack int) *cutCursor {
 	frame := timeline.Rational{Num: int64(r.FrameDur), Den: int64(r.Timescale)}
-	limit, err := frame.MulInt(int64(slack))
-	if err != nil {
-		return Cut{}, false, err
-	}
-	best := -1
-	var bestDist timeline.Rational
-	for i, c := range r.Segments {
-		if !c.Keyframe {
-			continue
+	limit, _ := frame.MulInt(int64(slack))
+	cuts := make([]Cut, 0, len(r.Segments))
+	for _, c := range r.Segments {
+		if c.Keyframe {
+			cuts = append(cuts, c)
 		}
-		dist, err := c.Start.Sub(target)
+	}
+	sort.SliceStable(cuts, func(i, j int) bool { return cuts[i].Start.Cmp(cuts[j].Start) < 0 })
+	return &cutCursor{cuts: cuts, limit: limit}
+}
+
+// take returns the earliest unused cut within the slack of target, advancing
+// past cuts that are too far before target to be usable by this or any later
+// row. It never returns the same cut twice.
+func (c *cutCursor) take(target timeline.Rational) (Cut, bool, error) {
+	// Drop cuts that lie before the window: a later target is larger, so they
+	// can never become usable again.
+	for c.next < len(c.cuts) {
+		d, err := c.cuts[c.next].Start.Sub(target)
 		if err != nil {
 			return Cut{}, false, err
 		}
-		dist = dist.Abs()
-		if best < 0 || dist.Cmp(bestDist) < 0 {
-			best, bestDist = i, dist
+		if d.Abs().Cmp(c.limit) <= 0 || c.cuts[c.next].Start.Cmp(target) > 0 {
+			break
+		}
+		c.next++
+	}
+	best := -1
+	var bestDist timeline.Rational
+	for k := c.next; k < len(c.cuts); k++ {
+		d, err := c.cuts[k].Start.Sub(target)
+		if err != nil {
+			return Cut{}, false, err
+		}
+		ad := d.Abs()
+		if ad.Cmp(c.limit) > 0 {
+			// Cuts are ascending; once past the window nothing further matches.
+			break
+		}
+		if best < 0 || ad.Cmp(bestDist) < 0 {
+			best, bestDist = k, ad
 		}
 	}
 	if best < 0 {
 		return Cut{}, false, nil
 	}
-	if bestDist.Cmp(limit) > 0 {
-		return Cut{}, false, nil
-	}
-	return r.Segments[best], true, nil
+	cut := c.cuts[best]
+	c.next = best + 1
+	return cut, true, nil
 }
+
+// unused reports how many keyframe cuts have not been consumed.
+func (c *cutCursor) unused() int { return len(c.cuts) - c.next }
 
 // FrameError reports the largest per-representation cut offset from the plan,
 // in frames, for verifying the one-frame tolerance claim.

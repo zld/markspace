@@ -278,3 +278,46 @@ func TestAlignRejectsUnknownFrameDuration(t *testing.T) {
 		t.Fatal("error must be descriptive")
 	}
 }
+
+// TestAlignDoesNotReuseCuts pins the fix for duplicate/missing members: when a
+// representation's cut sits within one frame of two adjacent plan cuts, the
+// nearest-only search used to assign it to both rows, so the same byte range
+// appeared twice and that representation's next cut was dropped entirely.
+func TestAlignDoesNotReuseCuts(t *testing.T) {
+	ms := func(v int64) timeline.Rational { return timeline.Rational{Num: v, Den: 1000} }
+	mk := func(name string, frameTicks int64, cuts ...int64) Representation {
+		r := Representation{Name: name, Path: name + ".mp4", Timescale: 1000, FrameDur: uint64(frameTicks)}
+		for i, c := range cuts {
+			r.Segments = append(r.Segments, Cut{
+				Index: i, Start: ms(c), End: ms(c + 40), Keyframe: true, SourceTick: uint64(c),
+				MoofOff: int64(i * 1000),
+			})
+		}
+		return r
+	}
+	// Reference at 0,40,80. B is offset by 20ms (within one 40ms frame of both
+	// 0 and 40): its 20ms cut is the nearest to row 0 and also within slack of
+	// row 1.
+	a := mk("a", 40, 0, 40, 80)
+	b := mk("b", 40, 20, 60, 100)
+	plans, issues, err := AlignRepresentations([]Representation{a, b}, AlignOptions{MaxFrameSlack: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issues.Fatal() {
+		t.Fatalf("unexpected fatal: %v", issues.Err())
+	}
+	// Every plan member of b must be a distinct fragment.
+	seen := map[int64]bool{}
+	for _, p := range plans {
+		if c, ok := p.Members["b"]; ok {
+			if seen[c.MoofOff] {
+				t.Fatalf("row %d reuses b fragment at moof %d", p.Index, c.MoofOff)
+			}
+			seen[c.MoofOff] = true
+		}
+	}
+	if !seen[2000] {
+		t.Fatalf("b's last fragment (moof 2000) was dropped: %v", seen)
+	}
+}

@@ -165,3 +165,29 @@ func TestParseRTPFileRejectsTruncation(t *testing.T) {
 		t.Fatalf("empty stream: %v", err)
 	}
 }
+
+// TestRTPHolesBelowFirstArrivalAreCounted: arrival order 101 then 95 with
+// 96..100 missing. The first arrival is 101; tracking only that as FirstSeq
+// hid the five-packet hole and reported a perfect recovery rate.
+func TestRTPHolesBelowFirstArrivalAreCounted(t *testing.T) {
+	// Build packets 95..101, deliver 101 first then 95.
+	seqs := []uint16{95, 96, 97, 98, 99, 100, 101}
+	data := rtpPackets(seqs, []int{6, 0})
+	raws, err := ParseRTPFile(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rep, _, err := RecoverRTP(raws, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.FirstSeq != 95 || rep.LastSeq != 101 {
+		t.Fatalf("range %d..%d", rep.FirstSeq, rep.LastSeq)
+	}
+	if rep.Lost != 5 {
+		t.Fatalf("want 5 missing packets, got %+v", rep)
+	}
+	if rep.RecoveryRate >= 0.999 {
+		t.Fatalf("five holes must not yield a perfect recovery rate: %+v", rep)
+	}
+}

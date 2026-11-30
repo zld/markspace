@@ -84,15 +84,32 @@ func (p *Presentation) parseEmsg(b box, fragBase uint64, issues *timeline.Issues
 	}
 	start := e.PresentationTime
 	if e.GetVersion() == 0 {
-		// Version 0 times are deltas from the fragment's base decode time in
-		// the *movie* timescale; fixtures always carry an absolute value via
-		// version 1, so a version-0 box without a fragment base is ambiguous.
-		if p.MovieTimescale == 0 {
+		// Version 0 carries a delta from the start of the enclosing fragment
+		// (ISO/IEC 23009-1 §5.10.3.3), expressed in the emsg timescale. The
+		// anchor is the fragment base decode time; without one the value
+		// cannot be placed on the timeline, so it is reported rather than
+		// assumed to be absolute.
+		if !p.haveFragBase {
 			issues.Add(timeline.NewIssue(timeline.CodeMetadataBad, timeline.SeverityFatal, loc,
-				"emsg v0 needs a movie timescale to anchor its delta"))
+				"emsg v0 delta cannot be anchored: no preceding fragment base time"))
 			return
 		}
-		start = fragBase + uint64(e.PresentationTimeDelta)
+		baseTick := e.PresentationTimeDelta
+		// Convert the fragment base from the video timescale into the emsg
+		// timescale, rounding half away from zero.
+		if p.lastFragTS == 0 || e.Timescale == 0 {
+			issues.Add(timeline.NewIssue(timeline.CodeMetadataBad, timeline.SeverityFatal, loc,
+				"emsg v0 has an unusable timescale"))
+			return
+		}
+		base, err := (timeline.Tick{Value: p.lastFragBase, TB: timeline.Timebase{Ticks: p.lastFragTS}}).
+			Convert(timeline.Timebase{Ticks: e.Timescale})
+		if err != nil {
+			issues.Add(timeline.NewIssue(timeline.CodeBadTimestamp, timeline.SeverityFatal, loc,
+				"emsg v0 anchor cannot be converted: %v", err))
+			return
+		}
+		start = base.Value + uint64(baseTick)
 	}
 	metaStart := b.Hdr + int64(consumed) - int64(len(e.MessageData))
 	if metaStart < b.Hdr {

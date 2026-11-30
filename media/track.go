@@ -395,9 +395,14 @@ func (p *Presentation) parseMoof(moof box, top []box, issues *timeline.Issues) {
 		base = int64(tfhd.BaseDataOffset)
 	}
 	sampleBase := base + int64(trun.DataOffset)
-	if sampleBase < mdat.Off || sampleBase > mdat.Off+mdat.Size {
+	// The first sample must start inside the mdat payload, not on its
+	// 8-byte size+type header; otherwise every sample would be sliced from
+	// the header bytes and shifted by the header length with no error.
+	payloadStart := mdat.Off + mdat.Hdr
+	if sampleBase < payloadStart || sampleBase > mdat.Off+mdat.Size {
 		issues.Add(timeline.NewIssue(timeline.CodeInvalidLength, timeline.SeverityFatal, loc,
-			"trun data_offset points outside mdat (%d not in [%d,%d])", sampleBase, mdat.Off, mdat.Off+mdat.Size))
+			"trun data_offset points outside mdat payload (%d not in [%d,%d])",
+			sampleBase, payloadStart, mdat.Off+mdat.Size))
 		return
 	}
 
@@ -453,6 +458,10 @@ func (p *Presentation) parseMoof(moof box, top []box, issues *timeline.Issues) {
 		pos += int64(size)
 	}
 	tr.Fragments = append(tr.Fragments, fr)
+	// Anchor for any version-0 emsg that follows this moof.
+	p.lastFragBase = fr.BaseTime
+	p.lastFragTS = tr.Timescale
+	p.haveFragBase = true
 }
 
 func (p *Presentation) trackByID(id uint32) *Track {

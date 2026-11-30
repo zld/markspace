@@ -64,6 +64,12 @@ type Presentation struct {
 	Regions indexRegions `json:"-"`
 	// ParseDigest identifies the structure (tracks, fragments) for fingerprints.
 	ParseDigest string `json:"parse_digest"`
+	// lastFragBase is the base decode time (in the video track's timescale)
+	// of the most recent fragment, used to anchor version-0 emsg deltas that
+	// follow a moof.
+	lastFragBase uint64
+	lastFragTS   uint32
+	haveFragBase bool
 	// image is the whole file, retained so sample bytes can be sliced
 	// without re-reading. It is never serialised.
 	image []byte

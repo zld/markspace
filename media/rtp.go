@@ -87,7 +87,7 @@ func RecoverRTP(raws [][]byte, window int) ([]Packet, LossReport, timeline.Issue
 	rep := LossReport{Received: len(raws)}
 	bySeq := map[uint64]Packet{}
 	var arrivals []uint64
-	var hi uint64
+	var hi, lo uint64
 	haveHi := false
 
 	for i, raw := range raws {
@@ -148,8 +148,11 @@ func RecoverRTP(raws [][]byte, window int) ([]Packet, LossReport, timeline.Issue
 			}
 		} else {
 			hi = ext
+			lo = ext
 			haveHi = true
-			rep.FirstSeq = ext
+		}
+		if ext < lo {
+			lo = ext
 		}
 		bySeq[ext] = pkt
 		arrivals = append(arrivals, ext)
@@ -159,6 +162,10 @@ func RecoverRTP(raws [][]byte, window int) ([]Packet, LossReport, timeline.Issue
 	}
 	rep.Unique = len(bySeq)
 	rep.LastSeq = hi
+	// The scanned range must span the smallest observed sequence, not just
+	// the first arrival: a late packet below the first arrival would otherwise
+	// hide every hole between it and that arrival.
+	rep.FirstSeq = lo
 
 	// Holes that were never filled are lost. A run longer than the window is
 	// additionally unrecoverable.
