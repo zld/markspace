@@ -14,7 +14,8 @@ type snapshot struct {
 	Version int `json:"v"`
 	// Ordinal is the first input packet NOT yet processed.
 	Ordinal uint64 `json:"ordinal"`
-	// Events is the anomaly list produced before this boundary.
+	// Events is the anomaly delta produced since the previous checkpoint,
+	// not the whole list, so a block never grows with stream length.
 	Events  []eventDTO `json:"events"`
 	RTP     []byte     `json:"rtp"`
 	Scanner []byte     `json:"scanner"`
@@ -49,7 +50,7 @@ func (d *detector) snapshot(ordinal uint64) (*snapshot, error) {
 	}
 	return &snapshot{
 		Version: 1, Ordinal: ordinal,
-		Events: encodeEvents(d.events),
+		Events: encodeEvents(d.events[d.eventMark:]),
 		RTP:    rtpB, Scanner: scB, CC: ccB, PCR: pcrB, PSI: psiB,
 		Parsed: d.parsed,
 	}, nil

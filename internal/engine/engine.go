@@ -60,6 +60,12 @@ type Summary struct {
 	PSICRCErrors   int           `json:"psi_crc_errors"`
 	Anomalies      int           `json:"anomaly_intervals"`
 	Events         []fault.Event `json:"events"`
+	// PIDs maps "video" and "audio" to the elementary PIDs the active PMT
+	// named, so anomalies can be attributed to a track.
+	PIDs map[string]int `json:"pids,omitempty"`
+	// Bytes read for this run. On a resume this covers only the input after
+	// the restored checkpoint, which is the point of checkpoints.
+	BytesRead int64 `json:"bytes_read"`
 	// Checkpoint accounting.
 	BlocksTotal      int  `json:"blocks_total"`
 	BlocksTrusted    int  `json:"blocks_trusted"`
@@ -93,6 +99,9 @@ func Run(opts Options) (*Summary, error) {
 	if opts.Resume {
 		vr := store.Verify()
 		switch {
+		case vr.ManifestMissing:
+			// First run into this directory: nothing to resume, and
+			// nothing is wrong.
 		case vr.ManifestCorrupt:
 			// Nothing can be trusted. A full rerun is the only safe answer;
 			// the summary records why.
@@ -126,6 +135,14 @@ func Run(opts Options) (*Summary, error) {
 
 	if start > len(opts.Capture.Packets) {
 		start = len(opts.Capture.Packets)
+	}
+	for _, p := range opts.Capture.Packets[start:] {
+		if p.Offset < 0 {
+			continue
+		}
+		if end := p.Offset + int64(len(p.Payload)) + 12; end > sum.BytesRead {
+			sum.BytesRead = end
+		}
 	}
 	if err := det.run(opts.Capture.Packets[start:], store, uint64(start)); err != nil {
 		return nil, err
@@ -166,6 +183,10 @@ type detector struct {
 	psi     *psi.Assembler
 	sum     *Summary
 	events  []fault.Event
+	// eventMark is the number of events already stored in a checkpoint.
+	// Everything after it is the next block's delta, which keeps each block
+	// bounded by the work done since the previous one.
+	eventMark int
 	// parsed counts transport packets delivered to the analyzers.
 	parsed uint64
 	// resumeOrdinal is the first input packet a restored run must consume.
@@ -269,13 +290,14 @@ func (d *detector) checkpoint(store *index.Store, next uint64) error {
 	if err != nil {
 		return err
 	}
-	n := int(next/uint64(store.BlockSize())) - 1
-	if n < 0 {
-		n = 0
-	}
+	// Number the block by the last input packet it covers, so the
+	// boundary at a multiple of the block size and a final end-of-input
+	// boundary cannot collide on the same file.
+	n := int((next - 1) / uint64(store.BlockSize()))
 	if _, err := store.WriteRawBlock(n, next, next, len(snap.Events), b); err != nil {
 		return err
 	}
+	d.eventMark = len(d.events)
 	d.emittedPos = next
 	return nil
 }
@@ -344,6 +366,18 @@ func (s *Summary) fill(d *detector) {
 	s.PCRCount, s.PCRWraps = ps.Count, ps.Wraps
 	s.PCRRegressions, s.PCROverflows = ps.Regressions, ps.Overflows
 	s.PSIVersions = d.psi.VersionCount()
+	s.PIDs = map[string]int{}
+	if p := d.psi.ActiveProgram(); p != 0 {
+		if pid := d.psi.ActiveVideoPID(p); pid > 0 {
+			s.PIDs["video"] = pid
+		}
+		if pid := d.psi.ActiveAudioPID(p); pid > 0 {
+			s.PIDs["audio"] = pid
+		}
+	}
+	if _, ok := s.PIDs["video"]; !ok {
+		s.PIDs["video"] = d.pcr.PID()
+	}
 	s.PSICRCErrors = countCode(d.events, fault.CodePSICRC)
 }
 
@@ -389,6 +423,24 @@ func (d *detector) restoreFrom(store *index.Store, vr index.VerifyResult, i int)
 		d.init()
 		return nil
 	}
+	// Replay the event delta of every trusted block so the restored run
+	// continues the anomaly list rather than restarting it.
+	var carried []fault.Event
+	for k := 0; k <= i; k++ {
+		data, err := store.LoadRawBlock(vr.Manifest.Entries[k].Block)
+		if err != nil {
+			return err
+		}
+		var prev snapshot
+		if err := json.Unmarshal(data, &prev); err != nil {
+			return err
+		}
+		evs, err := decodeEvents(prev.Events)
+		if err != nil {
+			return err
+		}
+		carried = append(carried, evs...)
+	}
 	data, err := store.LoadRawBlock(vr.Manifest.Entries[i].Block)
 	if err != nil {
 		return err
@@ -416,7 +468,8 @@ func (d *detector) restoreFrom(store *index.Store, vr index.VerifyResult, i int)
 	if err := d.psi.Restore(snap.PSI); err != nil {
 		return err
 	}
-	d.events = append([]fault.Event(nil), snap.decodedEvents...)
+	d.events = carried
+	d.eventMark = len(carried)
 	d.parsed = snap.Parsed
 	d.resumeOrdinal = snap.Ordinal
 	d.emittedPos = snap.Ordinal

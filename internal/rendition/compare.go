@@ -25,6 +25,20 @@ type Inputs struct {
 	Evidence map[string]*Evidence
 	// Events are the anomalies from the parsing subsystems.
 	Events []fault.Event
+	// Tracks maps a rendezvous to the elementary PIDs that carried it, so
+	// a parsing anomaly on a PID can be named as affecting that track.
+	Tracks map[string][]int
+}
+
+// TrackAttribute records which outline a set of anomalies belongs to and
+// where on the timeline they fall.
+type TrackAttribute struct {
+	Rendition string       `json:"rendition"`
+	Track     string       `json:"track"`
+	FromNS    int64        `json:"from_ns"`
+	ToNS      int64        `json:"to_ns"`
+	Codes     []fault.Code `json:"codes"`
+	Count     int          `json:"count"`
 }
 
 // Manifest is the minimum the comparison needs from the playlist.
@@ -95,9 +109,12 @@ type SegmentReport struct {
 
 // Report is the whole comparison.
 type Report struct {
-	Segments    []SegmentReport `json:"segments"`
-	Issues      []fault.Event   `json:"issues"`
-	Limitations []string        `json:"limitations,omitempty"`
+	Segments []SegmentReport `json:"segments"`
+	Issues   []fault.Event   `json:"issues"`
+	// Affected names, per track, the timeline bands touched by continuity
+	// breaks, PCR damage or PSI version switches.
+	Affected    []TrackAttribute `json:"affected,omitempty"`
+	Limitations []string         `json:"limitations,omitempty"`
 }
 
 // Compare runs the association and returns the report. The tolerance is the
@@ -123,6 +140,10 @@ func Compare(in Inputs, toleranceNS int64) Report {
 			sr.Events = overlapEvents(in.Events, seg.StartNS, seg.StartNS+seg.ClaimedNS)
 			rep.Segments = append(rep.Segments, sr)
 		}
+	}
+	rep.Affected = attributeTracks(in)
+	if rep.Issues == nil {
+		rep.Issues = []fault.Event{}
 	}
 	// Aggregate issues in a stable order.
 	for _, sr := range rep.Segments {
@@ -183,13 +204,16 @@ func compareTracks(key string, seg ManifestSegment, c *mp4probe.File, e *Evidenc
 }
 
 // checkDuration raises an anomaly when the declared or measured duration
-// differs from the claim by more than the tolerance. Audio may legitimately
-// start late by up to one frame of encoder priming, so the comparison is on
-// duration, not on a sample-exact start.
+// differs from the claim by more than the tolerance.
+//
+// Video is compared against the decoded duration, because a decoder's
+// samples are the evidence of record. Audio is compared against the
+// container declaration: a transport-stream remux pads the last AAC frame
+// and the decoder reports the padded span, which is not a packaging claim.
 func checkDuration(key string, tr TrackReport, seg ManifestSegment, tolNS int64, sr *SegmentReport) {
 	ref := tr.DeclaredNS
 	source := "container"
-	if tr.MeasuredNS > 0 {
+	if tr.Track == "video" && tr.MeasuredNS > 0 {
 		ref = tr.MeasuredNS
 		source = "decoded"
 	}
@@ -227,6 +251,71 @@ func overlapEvents(events []fault.Event, startNS, endNS int64) []fault.Event {
 		if e.TimeKnown && e.TimeNS >= startNS && e.TimeNS < endNS {
 			out = append(out, e)
 		}
+	}
+	return out
+}
+
+// attributeTracks groups the anomalies that carry a timestamp by the track
+// whose PID produced them, and reports contiguous time bands per track. A
+// PCR or PSI anomaly is attributed to every rendition track it can affect.
+func attributeTracks(in Inputs) []TrackAttribute {
+	type band struct {
+		from, to int64
+		codes    map[fault.Code]bool
+		count    int
+	}
+	bands := map[string]*band{}
+	var order []string
+	for _, e := range in.Events {
+		if !e.TimeKnown {
+			continue
+		}
+		var tracks []string
+		switch e.Source {
+		case fault.SourcePCR, fault.SourcePSI:
+			tracks = []string{"video", "audio"}
+		case fault.SourceCC:
+			track := "video"
+			for name, pids := range in.Tracks {
+				for _, pid := range pids {
+					if e.PIDKnown && pid == e.PID {
+						track = name
+					}
+				}
+			}
+			tracks = []string{track}
+		default:
+			continue
+		}
+		for _, tr := range tracks {
+			key := tr
+			b, ok := bands[key]
+			if !ok {
+				b = &band{from: e.TimeNS, to: e.TimeNS, codes: map[fault.Code]bool{}}
+				bands[key] = b
+				order = append(order, key)
+			}
+			if e.TimeNS < b.from {
+				b.from = e.TimeNS
+			}
+			if e.TimeNS > b.to {
+				b.to = e.TimeNS
+			}
+			b.codes[e.Code] = true
+			b.count++
+		}
+	}
+	var out []TrackAttribute
+	for _, key := range order {
+		b := bands[key]
+		codes := make([]fault.Code, 0, len(b.codes))
+		for c := range b.codes {
+			codes = append(codes, c)
+		}
+		sort.Slice(codes, func(i, j int) bool { return codes[i] < codes[j] })
+		out = append(out, TrackAttribute{
+			Track: key, FromNS: b.from, ToNS: b.to, Codes: codes, Count: b.count,
+		})
 	}
 	return out
 }

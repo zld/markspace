@@ -211,6 +211,9 @@ type VerifyResult struct {
 	// Recompute lists blocks that must be recomputed, in order, including
 	// every block after the first failure.
 	Recompute []int
+	// ManifestMissing is set when no index exists yet, which is a fresh
+	// start rather than a failure.
+	ManifestMissing bool
 	// ManifestCorrupt is set when index.json is unreadable or fails its
 	// own digest.
 	ManifestCorrupt bool
@@ -224,6 +227,11 @@ func (s *Store) Verify() VerifyResult {
 	res := VerifyResult{}
 	raw, err := os.ReadFile(s.manifestPath())
 	if err != nil {
+		if os.IsNotExist(err) {
+			res.ManifestMissing = true
+			res.Reason = "no checkpoint index yet"
+			return res
+		}
 		res.ManifestCorrupt = true
 		res.Reason = fmt.Sprintf("manifest unreadable: %v", err)
 		return res

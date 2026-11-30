@@ -437,11 +437,11 @@ func tableKey(kind string, pid int, program uint16) string {
 // the same version is idempotent and produces no event.
 func (a *Assembler) activate(t *Table, ordinal uint64) {
 	key := tableKey(t.Kind, t.PID, t.Program)
-	a.activations++
 	if prev, ok := a.tables[key]; ok && prev.Active {
 		if prev.Version == t.Version {
 			return
 		}
+		a.activations++
 		prev.Active = false
 		prev.ToOrdinal = ordinal
 		// Report the transition at the first packet of the new version so
@@ -469,8 +469,11 @@ func (a *Assembler) activate(t *Table, ordinal uint64) {
 		if a.opts.OnTable != nil {
 			a.opts.OnTable(&cp, t, ordinal)
 		}
-	} else if a.opts.OnTable != nil {
-		a.opts.OnTable(nil, t, ordinal)
+	} else {
+		a.activations++
+		if a.opts.OnTable != nil {
+			a.opts.OnTable(nil, t, ordinal)
+		}
 	}
 	a.tables[key] = t
 	found := false
@@ -604,4 +607,39 @@ func isVideoType(t uint8) bool {
 		return true
 	}
 	return false
+}
+
+// ActiveAudioPID returns the PID of the first audio elementary stream in the
+// active PMT for a program, or -1.
+func (a *Assembler) ActiveAudioPID(program uint16) int {
+	for _, t := range a.tables {
+		if t.Kind != "PMT" || !t.Active || t.Program != program {
+			continue
+		}
+		for _, s := range t.Streams {
+			if isAudioType(s.Type) {
+				return s.PID
+			}
+		}
+	}
+	return -1
+}
+
+// isAudioType reports whether a PMT stream type carries audio.
+func isAudioType(t uint8) bool {
+	switch t {
+	case 0x03, 0x04, 0x0F, 0x11, 0x1C, 0x81, 0x87:
+		return true
+	}
+	return false
+}
+
+// ActiveProgram returns the first program number in the active PAT, or 0.
+func (a *Assembler) ActiveProgram() uint16 {
+	for _, t := range a.tables {
+		if t.Kind == "PAT" && t.Active && len(t.Programs) > 0 {
+			return t.Programs[0].Number
+		}
+	}
+	return 0
 }
