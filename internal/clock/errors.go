@@ -16,6 +16,8 @@ const (
 	ErrDiscontinuity ErrKind = "discontinuity"
 	ErrTrack         ErrKind = "track"
 	ErrEmpty         ErrKind = "empty"
+	ErrLimit         ErrKind = "limit"
+	ErrVerify        ErrKind = "verify"
 )
 
 // Error is a structured timeline error. It always carries the track ID and,
