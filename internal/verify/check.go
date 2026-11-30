@@ -84,13 +84,6 @@ func Check(sourcePath, dir string, targetBPS int64, reused int, tol Tolerances) 
 			srcPayload += int64(len(s.Data))
 		}
 	}
-	var durationNS int64
-	for _, tr := range asset.Tracks {
-		d := durationOf(tr)
-		if d > durationNS {
-			durationNS = d
-		}
-	}
 
 	for _, tr := range asset.Tracks {
 		tm, ok := findTrackMan(man, tr.TrackID)
@@ -112,7 +105,12 @@ func Check(sourcePath, dir string, targetBPS int64, reused int, tol Tolerances) 
 		}
 		r.PacketsChecked += len(pkts)
 		outPayload += perSample
-		r.ActualBPS += wireBytes * 8 * int64(clock.NanosPerSecond) / max64(durationNS, 1)
+		if d := durationOf(tr); d > 0 {
+			trBPS := wireBytes * 8 * int64(clock.NanosPerSecond) / d
+			if trBPS > r.ActualBPS {
+				r.ActualBPS = trBPS
+			}
+		}
 
 		// Timeline check: recompute sample PTS from the container alone and
 		// compare against each manifest checkpoint.
@@ -296,7 +294,9 @@ func verifyArtifacts(dir string, m *manifest.Manifest) error {
 		if name == manifest.Name || seen[name] {
 			continue
 		}
-		if len(name) > 0 && name[0] == '.' {
+		if e.IsDir() || (len(name) > 0 && name[0] == '.') {
+			// Directories (notably the index) and dotfiles are not trace
+			// artifacts and are ignored by the deliverable check.
 			continue
 		}
 		return fmt.Errorf("unexpected artifact %s in output directory", name)
@@ -318,7 +318,7 @@ func durationOf(tr container.Track) int64 {
 	if err != nil {
 		return 0
 	}
-	return tl.DurationNS()
+	return tl.PresentationSpanNS()
 }
 
 func absf(v float64) float64 {

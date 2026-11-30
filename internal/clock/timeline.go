@@ -336,3 +336,27 @@ func (t *Timeline) SortByPTS() []int {
 	})
 	return idx
 }
+
+// PresentationSpanNS returns the span from the earliest to the latest
+// presentation time plus the final sample's duration. Unlike DurationNS it is
+// unaffected by a large absolute decode-time base (for example after a wrap
+// expansion), so it is the correct denominator for bitrate.
+func (t *Timeline) PresentationSpanNS() int64 {
+	if t == nil || len(t.Samples) == 0 {
+		return 0
+	}
+	first := t.Samples[0].PTS
+	last := t.Samples[0].PTS + t.Samples[0].DurationNS
+	for _, s := range t.Samples[1:] {
+		if s.PTS < first {
+			first = s.PTS
+		}
+		if end := s.PTS + s.DurationNS; end > last {
+			last = end
+		}
+	}
+	if last <= first {
+		return 0
+	}
+	return last - first
+}
