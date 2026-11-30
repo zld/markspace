@@ -185,17 +185,17 @@ type EditSegment struct {
 func (e EditSegment) Empty() bool { return e.MediaTimeTicks < 0 }
 
 func (e EditSegment) rate() (Rational, error) {
-	if e.RateNum == 0 && e.RateDen == 0 {
-		return Rational{Num: 1, Den: 1}, nil
-	}
+	// A zero stored rate cannot be honoured (it would freeze the media
+	// clock); treat it as the default 1.0 and let callers see the edit.
 	if e.RateNum == 0 {
-		return Rational{}, errors.New("edit rate numerator is zero")
+		return Rational{Num: 1, Den: 1}, nil
 	}
 	return NewRational(e.RateNum, e.RateDen)
 }
 
 // Timeline maps program (movie) time to media (track) time through an
-// edit list. A zero-length edit list maps both clocks 1:1 via timescales.
+// edit list. A zero-length edit list means identity mapping, rescaled by
+// the movie and track timescales.
 type Timeline struct {
 	TrackID        uint32
 	MovieTimescale int64
