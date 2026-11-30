@@ -128,11 +128,6 @@ func Run(idx *scan.Index, rep *repair.Report, cfg *config.Config, lim config.Lim
 				"interrupted after %d new samples; checkpoint at sample %d", written, cp.LastSample+1)
 		}
 	}
-	cp.State = StateCommitted
-	if err := cp.Save(outDir); err != nil {
-		return nil, err
-	}
-
 	m, err := manifest.Build(idx, rep, cfg, lim)
 	if err != nil {
 		return nil, err
@@ -151,6 +146,12 @@ func Run(idx *scan.Index, rep *repair.Report, cfg *config.Config, lim config.Lim
 		diff = manifest.Diff(oldBlob, newBlob)
 	}
 	if err := m.Write(outDir); err != nil {
+		return nil, err
+	}
+	// The committed state is only durable once the manifest that describes it
+	// is on disk.
+	cp.State = StateCommitted
+	if err := cp.Save(outDir); err != nil {
 		return nil, err
 	}
 
