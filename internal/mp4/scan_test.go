@@ -319,3 +319,19 @@ func TestScanConstantSampleSize(t *testing.T) {
 		}
 	}
 }
+
+func TestScanEnforcesSampleLimit(t *testing.T) {
+	// A track declaring more samples than the scan limit must be rejected
+	// before any large allocation.
+	data, err := fixture.GenerateMP4(fixture.MP4Options{
+		Tracks: []fixture.TrackSpec{videoSpec(50)}, Seed: 1, StartWithMoov: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lim := DefaultLimits()
+	lim.MaxSamples = 10
+	if _, err := Scan(bytes.NewReader(data), clock.Canonical, lim); !mserr.HasCode(err, mserr.OutOfBounds) {
+		t.Fatalf("expected OutOfBounds, got %v", err)
+	}
+}

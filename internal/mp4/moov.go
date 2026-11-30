@@ -61,7 +61,7 @@ func scanMoov(r io.ReadSeeker, refs []boxRef, moov box, tb clock.Timebase, lim L
 			})
 			continue
 		}
-		samples, err := buildProgressive(meta, tb)
+		samples, err := buildProgressive(meta, tb, lim)
 		if err != nil {
 			list.Add(err)
 			continue
@@ -193,12 +193,19 @@ func scanTrakMeta(r io.ReadSeeker, refs []boxRef, trak boxRef, lim Limits) (*tra
 // buildProgressive expands stts/ctts/stsc/stco into a frame list with byte
 // offsets. Duration and composition deltas are converted exactly from the
 // media timescale to canonical ticks.
-func buildProgressive(meta *trackMeta, tb clock.Timebase) ([]Sample, error) {
+func buildProgressive(meta *trackMeta, tb clock.Timebase, lim Limits) ([]Sample, error) {
 	stts := meta.stts
-	total := 0
+	// Count in uint64 so a malicious stts cannot overflow the accumulator,
+	// then bound the total against the scan limit before allocating.
+	var total64 uint64
 	for _, e := range stts.Entries {
-		total += int(e.SampleCount)
+		total64 += uint64(e.SampleCount)
+		if lim.MaxSamples > 0 && total64 > uint64(lim.MaxSamples) {
+			return nil, mserr.New(mserr.OutOfBounds, "mp4.samples",
+				"track %d declares %d samples, over the scan limit", meta.id, total64).WithTrack(meta.name)
+		}
 	}
+	total := int(total64)
 	if total == 0 {
 		return nil, nil
 	}
