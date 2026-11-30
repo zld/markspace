@@ -1,4 +1,6 @@
-// Package pipeline orchestrates regression stages with per-stage checkpoints.
+// Package pipeline orchestrates the regression stages (parse, reassemble,
+// verify, emit) with per-stage checkpoints, a content-addressed cache and
+// resumable incremental execution.
 package pipeline
 
 import (
@@ -17,7 +19,8 @@ import (
 	"rtpregress/internal/rtptrace"
 )
 
-// Stage versions: old checkpoints fail validation when a version bumps.
+// Stage versions: bump when a stage's semantics change; old checkpoints
+// then fail validation and the stage reruns.
 const (
 	ParseVersion      = 1
 	ReassembleVersion = 1
@@ -68,6 +71,21 @@ type reassembleOut struct {
 	} `json:"frames"`
 	Stats    rtptrace.Stats   `json:"stats"`
 	Isolated []rtptrace.Range `json:"isolated"`
+}
+
+type verifyOut struct {
+	Frames []struct {
+		Index  uint32 `json:"index"`
+		SHA256 string `json:"sha256"`
+	} `json:"frames"`
+}
+
+type emitOut struct {
+	Source   string             `json:"source"`
+	TrackID  uint32             `json:"track_id"`
+	Frames   []frames.FrameMeta `json:"frames"`
+	Stats    rtptrace.Stats     `json:"stats"`
+	Isolated []rtptrace.Range   `json:"isolated,omitempty"`
 }
 
 func digest(parts ...[]byte) string {
@@ -207,8 +225,25 @@ func (r *runner) exec(res *Result) int {
 	res.Reordered = ro.Stats.Reordered
 	res.Lost = ro.Stats.Lost
 
+	// Stage 3: verify — frame digests against manifest and MP4 bytes.
+	verifyInput := digest([]byte("verify"), parseBlob, rtpBlob)
+	verifyBlob, err := r.stage(res, 2, VerifyVersion, "verify", verifyInput,
+		func() ([]byte, error) { return r.verifyStage(videoPath, &po, &ro, verifyInput) })
+	if err != nil {
+		return r.abort(res, err, tracePath)
+	}
+
+	// Stage 4: emit — stable final manifest.
+	emitBlob, err := r.stage(res, 3, EmitVersion, "emit",
+		digest([]byte("emit"), verifyBlob),
+		func() ([]byte, error) { return r.emitStage(&po, &ro) })
+	if err != nil {
+		return r.abort(res, err, tracePath)
+	}
+
 	res.OK = true
 	res.Frames = len(po.Manifest.Frames)
+	res.OutputSHA256 = digest(emitBlob)
 	return 0
 }
 
@@ -218,6 +253,14 @@ func (r *runner) abort(res *Result, err error, tracePath string) int {
 		res.StoppedAfter = r.opts.StopAfter
 		res.OK = false
 		return ExitStopAfter
+	}
+	// Best-effort RTP stats so partial failures still report reorder data.
+	if recs, rerr := rtptrace.ReadTrace(tracePath); rerr == nil {
+		if out, perr := rtptrace.Process(tracePath, recs, rtptrace.DefaultWindow); perr == nil {
+			res.Duplicates = out.Stats.Duplicates
+			res.Reordered = out.Stats.Reordered
+			res.Lost = out.Stats.Lost
+		}
 	}
 	*res = fail(*res, err)
 	return fault.AsError("run", err).ExitCode()

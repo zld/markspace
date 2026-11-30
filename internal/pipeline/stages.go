@@ -2,7 +2,9 @@ package pipeline
 
 import (
 	"encoding/json"
+	"os"
 
+	"rtpregress/internal/cache"
 	"rtpregress/internal/fault"
 	"rtpregress/internal/frames"
 	"rtpregress/internal/mp4"
@@ -72,4 +74,82 @@ func (r *runner) reassembleStage(tracePath string) ([]byte, error) {
 		}{Index: f.Index, Data: f.Data})
 	}
 	return json.Marshal(ro)
+}
+
+// verifyStage checks every manifest frame digest against the MP4 bytes and
+// every reassembled frame digest against the manifest. Results are cached by
+// content digest; provenance mismatches force recomputation.
+func (r *runner) verifyStage(videoPath string, po *parseOut, ro *reassembleOut, inputDigest string) ([]byte, error) {
+	prov := cache.Provenance{
+		SourceID:    r.opts.InputDir,
+		InputDigest: inputDigest,
+		Params:      "verify/v1",
+	}
+	cacheKey := digest([]byte("verify-cache"), []byte(inputDigest))
+	if r.cache != nil {
+		if blob, ok := r.cache.Get(cacheKey, prov); ok {
+			return blob, nil
+		}
+	}
+	blob, err := r.computeVerify(videoPath, po, ro)
+	if err != nil {
+		return nil, err
+	}
+	if r.cache != nil {
+		if err := r.cache.Put(cacheKey, blob, prov); err != nil {
+			return nil, err
+		}
+	}
+	return blob, nil
+}
+
+func (r *runner) computeVerify(videoPath string, po *parseOut, ro *reassembleOut) ([]byte, error) {
+	f, err := os.Open(videoPath)
+	if err != nil {
+		return nil, fault.New(fault.CodeInternal, "verify", videoPath, -1, "open: %v", err)
+	}
+	defer f.Close()
+
+	var vo verifyOut
+	for _, fm := range po.Manifest.Frames {
+		buf := make([]byte, fm.Length)
+		if _, err := f.ReadAt(buf, fm.Offset); err != nil {
+			return nil, fault.New(fault.CodeTruncated, "verify", videoPath, fm.Offset,
+				"read frame %d: %v", fm.Index, err)
+		}
+		if got := frames.DigestOfBytes(buf); got != fm.SHA256 {
+			return nil, fault.New(fault.CodeDigest, "verify", videoPath, fm.Offset,
+				"frame %d digest %s != manifest %s", fm.Index, got, fm.SHA256).
+				WithRange(fm.Offset, fm.Offset+int64(fm.Length))
+		}
+		vo.Frames = append(vo.Frames, struct {
+			Index  uint32 `json:"index"`
+			SHA256 string `json:"sha256"`
+		}{Index: fm.Index, SHA256: fm.SHA256})
+	}
+	if len(ro.Frames) != len(po.Manifest.Frames) {
+		return nil, fault.New(fault.CodeFragment, "verify", videoPath, -1,
+			"reassembled %d frames, manifest has %d (lost frames are never fabricated)",
+			len(ro.Frames), len(po.Manifest.Frames))
+	}
+	for _, rf := range ro.Frames {
+		fm := po.Manifest.Frames[rf.Index]
+		if got := frames.DigestOfBytes(rf.Data); got != fm.SHA256 {
+			return nil, fault.New(fault.CodeDigest, "verify", videoPath, fm.Offset,
+				"reassembled frame %d digest %s != manifest %s", rf.Index, got, fm.SHA256)
+		}
+	}
+	return json.Marshal(vo)
+}
+
+// emitStage builds the stable final manifest whose digest is the run output.
+func (r *runner) emitStage(po *parseOut, ro *reassembleOut) ([]byte, error) {
+	out := emitOut{
+		Source:   po.Manifest.Source,
+		TrackID:  po.TrackID,
+		Frames:   po.Manifest.Frames,
+		Stats:    ro.Stats,
+		Isolated: ro.Isolated,
+	}
+	return json.MarshalIndent(out, "", "  ")
 }
