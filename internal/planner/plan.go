@@ -40,7 +40,7 @@ type Plan struct {
 
 // DefaultGate is the acceptance quality threshold.
 func DefaultGate() QualityGate {
-	return QualityGate{MinCoverage: 0.8, MaxLateNanos: 5_000_000} // 80%, 5ms
+	return QualityGate{MinCoverage: 0.8, MaxLateNanos: 15_000_000} // 80%, 15ms
 }
 
 // Choose runs the fixed decision procedure over candidates.

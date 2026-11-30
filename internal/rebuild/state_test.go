@@ -65,6 +65,7 @@ func TestLateNanosAndUnifiedClock(t *testing.T) {
 	b := fixture.Build("normal")
 	in := parseBundle(t, b)
 	st := Build(in)
+	m := CountMetrics(in, st)
 	// Item 3's event arrived after item 4's, but per-item late values must
 	// still be computed against that item's own media time.
 	var item3 *TimelinePoint
@@ -78,6 +79,23 @@ func TestLateNanosAndUnifiedClock(t *testing.T) {
 	}
 	if item3.LateNanos != item3.EventNanos-item3.MediaNanos {
 		t.Fatalf("late delta inconsistent: %+v", item3)
+	}
+	// Arrival jitter must produce distinct, positive late values; the
+	// out-of-order item 3 carries the largest lateness.
+	if m.MaxLateNanos <= 0 {
+		t.Fatalf("expected positive max lateness, got %d", m.MaxLateNanos)
+	}
+	if item3.LateNanos != m.MaxLateNanos {
+		t.Fatalf("item 3 late %d should be max %d", item3.LateNanos, m.MaxLateNanos)
+	}
+	distinct := map[int64]bool{}
+	for _, pt := range st.Points {
+		if pt.HasEvent {
+			distinct[pt.LateNanos] = true
+		}
+	}
+	if len(distinct) < 2 {
+		t.Fatalf("late values should vary across items, got %d distinct", len(distinct))
 	}
 }
 

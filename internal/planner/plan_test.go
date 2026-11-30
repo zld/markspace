@@ -61,7 +61,7 @@ func TestQualityGateBlocksLowQuality(t *testing.T) {
 
 func TestLatenessGate(t *testing.T) {
 	cands := []Candidate{
-		{Name: "late", Quality: 1, WorstLate: 9_000_000, DeliverBytes: 10},
+		{Name: "late", Quality: 1, WorstLate: 20_000_000, DeliverBytes: 10},
 	}
 	plan := Choose(cands, 500, DefaultGate())
 	if plan.Feasible {

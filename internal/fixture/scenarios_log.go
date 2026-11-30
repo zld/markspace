@@ -9,6 +9,10 @@ import (
 // normalEvents emits one event per item in shuffled arrival order:
 //   - event for item 3 arrives after item 4 (late / out-of-order)
 //   - events for item 2 and item 9 appear twice (2 duplicates)
+//
+// Event timestamps model client-side arrival jitter: each event is logged a
+// few milliseconds after its media position, and the out-of-order item 3
+// carries an extra delay, giving distinct, traceable late-nanos values.
 func normalEvents(_ bool) []byte {
 	type ev struct {
 		seq  uint32
@@ -19,7 +23,12 @@ func normalEvents(_ bool) []byte {
 	// Event clock is milliseconds; media starts at 1000 ticks/48kHz ~20.8ms.
 	makeEv := func(seq uint32, item int32) ev {
 		mediaTick := uint64(baseTickMXF + int(item-1)*tickStep)
-		return ev{seq, item, int64(mediaTick * 1000 / 48000), 1}
+		mediaMs := int64(mediaTick * 1000 / 48000)
+		jitter := int64(2 + (item % 3)) // 2..4 ms steady arrival jitter
+		if item == 3 {
+			jitter += 6 // out-of-order item is markedly later
+		}
+		return ev{seq, item, mediaMs + jitter, 1}
 	}
 	var ordered []ev
 	for id := int32(1); id <= itemCount; id++ {
