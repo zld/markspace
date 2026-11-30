@@ -97,7 +97,7 @@ func TestRetrySucceedsAndChecksumStable(t *testing.T) {
 	encKey := d.Nodes["encode"].Selected.Name
 	_ = encKey
 	// Fail the encode task twice, then succeed on attempt 3.
-	taskKey := taskKeyOf(d.Nodes["encode"])
+	taskKey := TaskKey(d.Nodes["encode"])
 	flaky := &flakyExecutor{failuresLeft: map[string]int{taskKey: 2}}
 	results, err := Run(d, cp, flaky, Config{MaxAttempts: 3})
 	if err != nil {
@@ -161,7 +161,7 @@ func TestInjectedInterruptionResumes(t *testing.T) {
 	if !fault.Is(err, fault.CodeTaskFailed) {
 		t.Fatalf("want injected failure, got %v", err)
 	}
-	if !cp.Reusable("scan", taskKeyOf(d.Nodes["scan"]), inputDigestOf(d.Nodes["scan"])) {
+	if !cp.Reusable("scan", TaskKey(d.Nodes["scan"]), InputDigest(d.Nodes["scan"])) {
 		t.Fatal("scan checkpoint must survive the interruption")
 	}
 	// Resume without injection: scan is reused, the rest compute once.

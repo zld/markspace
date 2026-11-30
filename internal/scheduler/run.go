@@ -25,8 +25,8 @@ type Executor interface {
 // Config controls retry behavior.
 type Config struct {
 	MaxAttempts int
-	// FailNext, when non-nil, forces the named node to fail on its first
-	// attempt. It simulates an interruption for resume testing.
+	// FailNext, when non-nil, forces the named node to fail on every attempt
+	// so its retries exhaust while earlier nodes remain checkpointed.
 	FailNext map[string]bool
 }
 
@@ -53,14 +53,16 @@ func Run(d *plan.DAG, cp *checkpoint.Checkpoint, exec Executor, cfg Config) ([]R
 	var firstErr error
 	for _, key := range d.Order {
 		node := d.Nodes[key]
-		taskKey := taskKeyOf(node)
-		inputDigest := inputDigestOf(node)
+		taskKey := TaskKey(node)
+		inputDigest := InputDigest(node)
 
 		// Reuse path: exact task+input match from a previous interrupted run.
 		if cp.Reusable(key, taskKey, inputDigest) {
 			done[key] = true
+			ns := cp.State.Completed[key]
 			results = append(results, Result{
 				NodeKey: key, TaskKey: taskKey, Reused: true,
+				Asset: &pack.Asset{Path: ns.OutputPath, SHA256: ns.OutputSum},
 			})
 			continue
 		}
@@ -94,7 +96,7 @@ func runNode(node *plan.Node, taskKey, inputDigest string, cp *checkpoint.Checkp
 	for attempt := 1; attempt <= cfg.MaxAttempts; attempt++ {
 		// First-attempt injection lets a demo interrupt the run after some
 		// nodes have already been durably checkpointed.
-		if attempt == 1 && cfg.FailNext[node.Key] {
+		if cfg.FailNext[node.Key] {
 			lastErr = fault.New(fault.CodeTaskFailed, "injected interruption at %s", node.Key)
 			continue
 		}
@@ -126,9 +128,9 @@ func runNode(node *plan.Node, taskKey, inputDigest string, cp *checkpoint.Checkp
 	return Result{}, fault.As(lastErr).At(fault.Location{Component: "scheduler", Box: node.Key})
 }
 
-// taskKeyOf derives a stable content identity from the node and its selected
+// TaskKey derives a stable content identity from the node and its selected
 // variant. Dependency task keys fold in so an upstream change moves the key.
-func taskKeyOf(n *plan.Node) string {
+func TaskKey(n *plan.Node) string {
 	h := sha256.New()
 	h.Write([]byte(n.Kind))
 	h.Write([]byte{0})
@@ -144,8 +146,8 @@ func taskKeyOf(n *plan.Node) string {
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
-// inputDigestOf folds the node's input asset keys into one digest string.
-func inputDigestOf(n *plan.Node) string {
+// InputDigest folds the node's input asset keys into one digest string.
+func InputDigest(n *plan.Node) string {
 	ins := append([]string(nil), n.Inputs...)
 	sort.Strings(ins)
 	h := sha256.New()
