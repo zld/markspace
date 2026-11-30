@@ -261,15 +261,12 @@ func effectiveLayout(t manifest.Track, parsed *mp4.Layout) mergedLayout {
 	return out
 }
 
-func chooseVideoCodec(source string, colorKnown bool) string {
-	// A known colour pipeline prefers a codec that carries the metadata
-	// natively; otherwise keep the source codec to avoid a needless
-	// generation loss.
+func chooseVideoCodec(source string, _ bool) string {
+	// Keep a supported source codec to avoid a needless generation loss;
+	// other sources fall back to H.264. Colour metadata does not change the
+	// choice: both candidates carry nclx unchanged.
 	switch source {
 	case "avc1", "hvc1", "hev1":
-		if colorKnown {
-			return source
-		}
 		return source
 	}
 	return "h264"
