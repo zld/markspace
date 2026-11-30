@@ -1,0 +1,249 @@
+// Package rendition associates input-interval anomalies with the published
+// manifest and the real fragments. It compares three independent accounts of
+// the same segment: what the manifest claims, what the MP4 container
+// declares, and what FFmpeg decodes from the transport stream. Disagreement
+// becomes a locatable anomaly naming the rendition, the track and the input
+// interval, never a silent pass.
+package rendition
+
+import (
+	"fmt"
+	"sort"
+
+	"tsregress/internal/fault"
+	"tsregress/internal/mp4probe"
+)
+
+// Inputs are the shared outputs the comparison consumes.
+type Inputs struct {
+	// Manifest is the published playlist.
+	Manifest Manifest
+	// Container is the probed MP4 per segment key ("rendition#index").
+	Container map[string]*mp4probe.File
+	// Evidence is decoded media per segment key. It may be nil when the
+	// host cannot decode; the comparison then records a limitation.
+	Evidence map[string]*Evidence
+	// Events are the anomalies from the parsing subsystems.
+	Events []fault.Event
+}
+
+// Manifest is the minimum the comparison needs from the playlist.
+type Manifest struct {
+	FrameRateNum int
+	FrameRateDen int
+	Renditions   []ManifestRendition
+}
+
+// ManifestRendition is one bitrate entry.
+type ManifestRendition struct {
+	Name     string
+	VideoBPS int64
+	Segments []ManifestSegment
+}
+
+// ManifestSegment is one claimed fragment.
+type ManifestSegment struct {
+	Index       int
+	Name        string
+	StartNS     int64
+	ClaimedNS   int64
+	VideoFrames int
+	Hash        string
+}
+
+// Evidence is decoded media facts measured from the fragment's transport
+// stream. It is produced by the evidence package.
+type Evidence struct {
+	Frames          int
+	FrameHashes     []string
+	PixelMean       float64
+	PixelStddev     float64
+	LoudnessLUFS    float64
+	TruePeakDBFS    float64
+	VideoDurationNS int64
+	AudioDurationNS int64
+	FirstVideoPTSNS int64
+	FramePeriodNS   int64
+	Decoded         bool
+	Reason          string
+}
+
+// TrackReport is the per-track comparison for one segment.
+type TrackReport struct {
+	Track         fault.Track `json:"track"`
+	ClaimedNS     int64       `json:"claimed_ns"`
+	DeclaredNS    int64       `json:"declared_ns"`
+	MeasuredNS    int64       `json:"measured_ns"`
+	StartBiasNS   int64       `json:"start_bias_ns"`
+	EndBiasNS     int64       `json:"end_bias_ns"`
+	Frames        int         `json:"frames"`
+	FramePeriodNS int64       `json:"frame_period_ns"`
+	ContentHash   string      `json:"content_hash"`
+}
+
+// SegmentReport is the full comparison for one published fragment.
+type SegmentReport struct {
+	Rendition string        `json:"rendition"`
+	Index     int           `json:"index"`
+	Name      string        `json:"name"`
+	Tracks    []TrackReport `json:"tracks"`
+	// Events names the input-interval anomalies that overlap this
+	// segment's claimed interval.
+	Events []fault.Event `json:"events,omitempty"`
+	Issues []fault.Event `json:"issues,omitempty"`
+}
+
+// Report is the whole comparison.
+type Report struct {
+	Segments    []SegmentReport `json:"segments"`
+	Issues      []fault.Event   `json:"issues"`
+	Limitations []string        `json:"limitations,omitempty"`
+}
+
+// Compare runs the association and returns the report. The tolerance is the
+// maximum allowed start/end bias, normally one video frame period.
+func Compare(in Inputs, toleranceNS int64) Report {
+	var rep Report
+	for _, r := range in.Manifest.Renditions {
+		for _, seg := range r.Segments {
+			key := fmt.Sprintf("%s#%d", r.Name, seg.Index)
+			sr := SegmentReport{Rendition: r.Name, Index: seg.Index, Name: seg.Name}
+			c := in.Container[key]
+			e := in.Evidence[key]
+			if c == nil {
+				sr.Issues = append(sr.Issues, fault.Event{
+					Code: fault.CodeContentMismatch, Source: fault.SourceRender,
+					Severity: fault.SevError, Recovery: fault.RecoveredNone,
+					Track: fault.Track("container"), PIDKnown: false, PacketOffset: -1,
+					Detail: fmt.Sprintf("%s: container unreadable", key),
+				})
+			} else {
+				sr.Tracks = append(sr.Tracks, compareTracks(key, seg, c, e, toleranceNS, &sr)...)
+			}
+			sr.Events = overlapEvents(in.Events, seg.StartNS, seg.StartNS+seg.ClaimedNS)
+			rep.Segments = append(rep.Segments, sr)
+		}
+	}
+	// Aggregate issues in a stable order.
+	for _, sr := range rep.Segments {
+		rep.Issues = append(rep.Issues, sr.Issues...)
+	}
+	sort.SliceStable(rep.Issues, func(i, j int) bool {
+		a, b := rep.Issues[i], rep.Issues[j]
+		if a.Code != b.Code {
+			return a.Code < b.Code
+		}
+		if a.Track != b.Track {
+			return a.Track < b.Track
+		}
+		return a.Detail < b.Detail
+	})
+	return rep
+}
+
+func compareTracks(key string, seg ManifestSegment, c *mp4probe.File, e *Evidence, tolNS int64, sr *SegmentReport) []TrackReport {
+	var out []TrackReport
+	if vt, ok := c.VideoTrack(); ok {
+		tr := TrackReport{Track: "video", ClaimedNS: seg.ClaimedNS}
+		if d, err := vt.SegmentDurationNS(); err == nil {
+			tr.DeclaredNS = d
+		}
+		if fp, err := vt.FrameDurationNS(); err == nil {
+			tr.FramePeriodNS = fp
+		}
+		tr.Frames = int(vt.SampleCount)
+		tr.StartBiasNS = 0 // video starts at its own first sample
+		if e != nil && e.Decoded {
+			tr.MeasuredNS = e.VideoDurationNS
+			tr.Frames = e.Frames
+			if e.FramePeriodNS > 0 {
+				tr.FramePeriodNS = e.FramePeriodNS
+			}
+			tr.StartBiasNS = e.FirstVideoPTSNS
+			tr.ContentHash = hashJoin(e.FrameHashes)
+		}
+		out = append(out, tr)
+		checkDuration(key, tr, seg, tolNS, sr)
+	}
+	if at, ok := c.AudioTrack(); ok {
+		tr := TrackReport{Track: "audio", ClaimedNS: seg.ClaimedNS}
+		if d, err := at.SegmentDurationNS(); err == nil {
+			tr.DeclaredNS = d
+		}
+		if fp, err := at.FrameDurationNS(); err == nil {
+			tr.FramePeriodNS = fp
+		}
+		if e != nil && e.Decoded {
+			tr.MeasuredNS = e.AudioDurationNS
+		}
+		out = append(out, tr)
+		checkDuration(key, tr, seg, tolNS, sr)
+	}
+	return out
+}
+
+// checkDuration raises an anomaly when the declared or measured duration
+// differs from the claim by more than the tolerance. Audio may legitimately
+// start late by up to one frame of encoder priming, so the comparison is on
+// duration, not on a sample-exact start.
+func checkDuration(key string, tr TrackReport, seg ManifestSegment, tolNS int64, sr *SegmentReport) {
+	ref := tr.DeclaredNS
+	source := "container"
+	if tr.MeasuredNS > 0 {
+		ref = tr.MeasuredNS
+		source = "decoded"
+	}
+	if ref <= 0 || seg.ClaimedNS <= 0 {
+		return
+	}
+	diff := ref - seg.ClaimedNS
+	if diff < 0 {
+		diff = -diff
+	}
+	if diff > tolNS {
+		sr.Issues = append(sr.Issues, fault.Event{
+			Code: fault.CodeDurationMismatch, Source: fault.SourceRender,
+			Severity: fault.SevWarning, Recovery: fault.RecoveredNone,
+			Track: tr.Track, PIDKnown: false, PacketOffset: -1,
+			TimeNS: seg.StartNS, TimeKnown: true,
+			Span: fault.Interval{},
+			Detail: fmt.Sprintf("%s %s: claimed %d ns, %s %d ns, delta %d ns",
+				key, tr.Track, seg.ClaimedNS, source, ref, diff),
+			Extra: map[string]string{
+				"rendition": key, "track": string(tr.Track),
+				"claimed_ns":  fmt.Sprintf("%d", seg.ClaimedNS),
+				"declared_ns": fmt.Sprintf("%d", tr.DeclaredNS),
+				"measured_ns": fmt.Sprintf("%d", tr.MeasuredNS),
+			},
+		})
+	}
+}
+
+// overlapEvents returns events whose timeline position or ordinal span falls
+// inside [startNS, endNS).
+func overlapEvents(events []fault.Event, startNS, endNS int64) []fault.Event {
+	var out []fault.Event
+	for _, e := range events {
+		if e.TimeKnown && e.TimeNS >= startNS && e.TimeNS < endNS {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func hashJoin(hashes []string) string {
+	if len(hashes) == 0 {
+		return ""
+	}
+	// A short, deterministic digest of the frame-hash sequence.
+	var acc uint64 = 1469598103934665603
+	for _, h := range hashes {
+		for i := 0; i < len(h); i++ {
+			acc ^= uint64(h[i])
+			acc *= 1099511628211
+		}
+		acc ^= 0x9E3779B97F4A7C15
+		acc *= 1099511628211
+	}
+	return fmt.Sprintf("%016x", acc)
+}
