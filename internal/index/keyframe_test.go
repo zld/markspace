@@ -129,7 +129,7 @@ func TestValidateOffsetPastStream(t *testing.T) {
 	ix.Entries[0].Size = uint64(st.Size)
 	err := Validate(ix, st)
 	fe, _ := fault.From(err)
-	if fe == nil || fe.Code != fault.CodeIndexOutOfRange || fe.Offset != HeaderSize {
+	if fe == nil || fe.Code != fault.CodeIndexOutOfRange || fe.Offset != HeaderSize+4 {
 		t.Fatalf("err=%v", err)
 	}
 }
@@ -173,7 +173,7 @@ func TestValidateMissingKeyframe(t *testing.T) {
 	ix.Entries = ix.Entries[:1]
 	err := Validate(ix, st)
 	fe, _ := fault.From(err)
-	if fe == nil || fe.Code != fault.CodeIndexNotMonotonic {
+	if fe == nil || fe.Code != fault.CodeIndexOutOfRange || fe.Offset != HeaderSize {
 		t.Fatalf("err=%v", err)
 	}
 }

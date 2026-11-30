@@ -145,12 +145,12 @@ func Validate(ix Index, st *codec.Stream) error {
 		seen[e.UnitIndex] = true
 		unit := st.Units[e.UnitIndex]
 		if e.Offset+e.Size > uint64(st.Size) {
-			return fault.New(fault.CodeIndexOutOfRange, rec,
+			return fault.New(fault.CodeIndexOutOfRange, rec+4,
 				"entry %d range [%d,%d) exceeds stream size %d",
 				i, e.Offset, e.Offset+e.Size, st.Size)
 		}
 		if uint64(unit.Offset) != e.Offset || uint64(unit.Size) != e.Size {
-			return fault.New(fault.CodeIndexOutOfRange, rec,
+			return fault.New(fault.CodeIndexOutOfRange, rec+4,
 				"entry %d range [%d,%d) does not match unit %d [%d,%d)",
 				i, e.Offset, e.Offset+e.Size, e.UnitIndex, unit.Offset, unit.Offset+unit.Size)
 		}
@@ -164,10 +164,12 @@ func Validate(ix Index, st *codec.Stream) error {
 		}
 		prevEnd = e.Offset + e.Size
 	}
-	// Completeness: every keyframe in the stream must be indexed.
+	// Completeness: every keyframe in the stream must be indexed. The offset
+	// reported is the first byte of the index entry list, since the defect is
+	// an omission rather than a bad record.
 	for _, u := range st.Units {
 		if u.Keyframe && !seen[uint32(u.Index)] {
-			return fault.New(fault.CodeIndexNotMonotonic, HeaderSize,
+			return fault.New(fault.CodeIndexOutOfRange, HeaderSize,
 				"stream keyframe unit %d at offset %d is missing from index", u.Index, u.Offset)
 		}
 	}

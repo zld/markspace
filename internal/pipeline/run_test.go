@@ -222,3 +222,41 @@ func verifyPublished(root, version string) (bool, error) {
 	}
 	return rel, nil
 }
+
+// TestBoundaryFixturesForAllCodecs checks that every generated malformed
+// artifact reports a stable code and the first offending byte.
+func TestBoundaryFixturesForAllCodecs(t *testing.T) {
+	requireFFmpeg(t)
+	dir := t.TempDir()
+	res, err := Run(context.Background(), Options{
+		Workdir: dir, Codecs: []string{"h264", "h265", "av1"}, CorruptAt: 37,
+		Measure: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range res.Codecs {
+		if !c.Boundaries.AllReported() {
+			t.Fatalf("%v boundary cases incomplete: %+v", c.Codec, c.Boundaries.Cases)
+		}
+		if len(c.Boundaries.Cases) < 6 {
+			t.Fatalf("%v produced only %d boundary cases", c.Codec, len(c.Boundaries.Cases))
+		}
+		seen := map[fault.Code]bool{}
+		for _, bc := range c.Boundaries.Cases {
+			seen[bc.Code] = true
+			if bc.Offset < 0 {
+				t.Fatalf("%v case %s has no offset", c.Codec, bc.Name)
+			}
+		}
+		for _, want := range []fault.Code{
+			fault.CodeIndexOutOfRange, fault.CodeIndexBadHeader,
+			fault.CodeStreamTruncated, fault.CodeStreamBadHeader,
+			fault.CodeIndexNotMonotonic,
+		} {
+			if !seen[want] {
+				t.Fatalf("%v did not exercise %s", c.Codec, want)
+			}
+		}
+	}
+}

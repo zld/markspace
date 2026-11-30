@@ -89,6 +89,7 @@ type CodecResult struct {
 	Offscreen        *offscreen.Report
 	Manifest         *manifest.Manifest
 	Corrupt          *CorruptReport
+	Boundaries       BoundarySet
 }
 
 // MigrationReport captures the migrate/recover part of the run.
@@ -377,6 +378,17 @@ func validateCodec(ctx context.Context, opts Options, dirs layout, name string) 
 	ix := index.Build(st)
 	if err := index.Validate(ix, st); err != nil {
 		return nil, err
+	}
+	// Boundary fixtures: generate malformed artifacts from this stream and
+	// prove each one is rejected at the first offending byte.
+	out.Boundaries = BoundaryCases(st, raw, ix)
+	if !out.Boundaries.AllReported() {
+		for _, c := range out.Boundaries.Cases {
+			if c.Code == fault.CodeUsage || c.Offset < 0 {
+				return nil, fault.New(fault.CodeStreamBadHeader, c.Offset,
+					"boundary fixture %s produced no offset", c.Name)
+			}
+		}
 	}
 	if opts.Measure {
 		out.Corrupt = probeCorrupt(ctx, opts, dirs, kind, raw)
@@ -755,6 +767,7 @@ func (c CodecResult) FormatCodec() string {
 		lines = append(lines, fmt.Sprintf("[%v] corrupt offset=%d code=%s %s",
 			c.Codec, c.Corrupt.Offset, c.Corrupt.Code, c.Corrupt.Detail))
 	}
+	lines = append(lines, c.Boundaries.Lines()...)
 	if c.Offscreen != nil {
 		lines = append(lines, fmt.Sprintf("[%v] pixels min=%d max=%d mean=%.3f",
 			c.Codec, c.Offscreen.Pixels.Min, c.Offscreen.Pixels.Max, c.Offscreen.Pixels.Mean))
