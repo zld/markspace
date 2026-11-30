@@ -113,7 +113,9 @@ func Check(sourcePath, dir string, targetBPS int64, reused int, tol Tolerances) 
 		}
 
 		// Timeline check: recompute sample PTS from the container alone and
-		// compare against each manifest checkpoint.
+		// compare against each manifest checkpoint. Also confirm the RTP
+		// timestamp recorded for each sample reproduces from its PTS, which
+		// catches a manifest that agrees with itself but not with the wire.
 		tl, err := rebuildTimeline(tr)
 		if err != nil {
 			r.Failures = append(r.Failures, fmt.Sprintf("track %d timeline: %v", tr.TrackID, err))
@@ -122,6 +124,9 @@ func Check(sourcePath, dir string, targetBPS int64, reused int, tol Tolerances) 
 		maxErr := checkpointError(tl, tm)
 		if maxErr > r.ManifestMaxErrorNS {
 			r.ManifestMaxErrorNS = maxErr
+		}
+		if err := rtpTSAlignment(tl, tm, pkts); err != nil {
+			r.Failures = append(r.Failures, err.Error())
 		}
 	}
 
@@ -259,6 +264,46 @@ func checkpointError(tl *clock.Timeline, tm manifest.TrackManifest) int64 {
 		}
 	}
 	return maxErr
+}
+
+// rtpTSAlignment checks every manifest checkpoint's RTP timestamp against the
+// PTS-derived value at the manifest's declared clock rate, and confirms the
+// packet stream actually carries that timestamp.
+func rtpTSAlignment(tl *clock.Timeline, tm manifest.TrackManifest, pkts []rtp.Packet) error {
+	if tm.ClockRate == 0 {
+		return fmt.Errorf("track %d: manifest has no clock rate", tm.TrackID)
+	}
+	wireTS := map[uint32]bool{}
+	for _, p := range pkts {
+		wireTS[p.Timestamp] = true
+	}
+	first := true
+	var base int64
+	for _, cp := range tm.Checkpoints {
+		if cp.Index < 0 || cp.Index >= len(tl.Samples) {
+			return fmt.Errorf("track %d: checkpoint index %d out of range", tm.TrackID, cp.Index)
+		}
+		pts := tl.Samples[cp.Index].PTS
+		if first {
+			base = pts
+			first = false
+		}
+		rel := pts - base
+		if rel < 0 {
+			continue // covered by the checkpoint comparison
+		}
+		want := uint32((uint64(rel)*uint64(tm.ClockRate) + uint64(clock.NanosPerSecond)/2) /
+			uint64(clock.NanosPerSecond))
+		if want != cp.RTPTS {
+			return fmt.Errorf("track %d sample %d: manifest RTP ts %d but PTS implies %d",
+				tm.TrackID, cp.Index, cp.RTPTS, want)
+		}
+		if !wireTS[cp.RTPTS] {
+			return fmt.Errorf("track %d sample %d: no packet carries manifest RTP ts %d",
+				tm.TrackID, cp.Index, cp.RTPTS)
+		}
+	}
+	return nil
 }
 
 func findTrackMan(m *manifest.Manifest, id uint32) (manifest.TrackManifest, bool) {

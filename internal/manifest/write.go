@@ -35,6 +35,7 @@ type TrackManifest struct {
 	TrackID     uint32       `json:"track_id"`
 	Timescale   uint32       `json:"timescale"`
 	SSRC        uint32       `json:"ssrc"`
+	ClockRate   uint32       `json:"clock_rate"`
 	FirstRTPTS  uint32       `json:"first_rtp_ts"`
 	LastRTPTS   uint32       `json:"last_rtp_ts"`
 	Checkpoints []Checkpoint `json:"checkpoints"`
@@ -67,7 +68,7 @@ func Build(inputName string, inputBytes int64, content, containerDigest, paramsK
 	}
 	for _, t := range res.Tracks {
 		tm := TrackManifest{TrackID: t.TrackID, Timescale: t.Timescale, SSRC: t.SSRC,
-			FirstRTPTS: t.FirstRTPTS, LastRTPTS: t.LastRTPTS}
+			ClockRate: t.ClockRate, FirstRTPTS: t.FirstRTPTS, LastRTPTS: t.LastRTPTS}
 		for _, s := range t.Samples {
 			tm.Checkpoints = append(tm.Checkpoints, Checkpoint{Index: s.Index, PTS: s.PTS,
 				RTPTS: s.RTPTS, Duration: s.Duration})

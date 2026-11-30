@@ -47,6 +47,7 @@ type TraceMeta struct {
 	TrackID      uint32         `json:"track_id"`
 	Timescale    uint32         `json:"timescale"`
 	SSRC         uint32         `json:"ssrc"`
+	ClockRate    uint32         `json:"clock_rate"`
 	Packets      int            `json:"packets"`
 	PayloadBytes int64          `json:"payload_bytes"`
 	WireBytes    int64          `json:"wire_bytes"`
@@ -277,7 +278,8 @@ func writeTrack(ctx context.Context, dir string, job Job) (TraceMeta, string, er
 	}()
 
 	w := bufio.NewWriterSize(tmp, 1<<16)
-	meta := TraceMeta{TrackID: tr.TrackID, Timescale: tr.Timescale, SSRC: job.Params.SSRC}
+	meta := TraceMeta{TrackID: tr.TrackID, Timescale: tr.Timescale, SSRC: job.Params.SSRC,
+		ClockRate: job.Params.ClockRate}
 	var seq uint16
 	order := tl.SortByPTS()
 	firstTS := true
