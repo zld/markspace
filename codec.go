@@ -32,24 +32,22 @@ func ValidateCodecPrivate(codecID string, data []byte) (string, error) {
 	if format == "" {
 		return "", nil
 	}
-	box, err := synthBox(format, data)
-	if err != nil {
-		return format, err
-	}
+	// CodecPrivate stores the bare configuration record without a box
+	// header, which is exactly go-mp4's payload layout.
 	var boxType mp4.BoxType
 	if format == "avcC" {
 		boxType = mp4.BoxTypeAvcC()
 	} else {
 		boxType = mp4.BoxTypeHvcC()
 	}
-	r := bytes.NewReader(box)
-	parsed, n, err := mp4.UnmarshalAny(r, boxType, uint64(len(box)), mp4.Context{})
+	parsed, n, err := mp4.UnmarshalAny(bytes.NewReader(data), boxType, uint64(len(data)), mp4.Context{})
 	if err != nil {
 		return format, codecAnomaly(format, data, err.Error())
 	}
-	want := uint64(len(box))
-	if n != want {
-		return format, codecAnomaly(format, data, fmt.Sprintf("parsed %d of %d bytes", n, want))
+	// The record may legitimately end with trailing reserved bytes that
+	// go-mp4 does not model; only an over-read is an error.
+	if n > uint64(len(data)) {
+		return format, codecAnomaly(format, data, fmt.Sprintf("read %d bytes from %d", n, len(data)))
 	}
 	switch b := parsed.(type) {
 	case *mp4.AVCDecoderConfiguration:
@@ -83,19 +81,4 @@ func codecAnomaly(format string, data []byte, detail string) *AnomalyError {
 	a.Message = detail
 	a.Recoverable = true
 	return &a
-}
-
-// synthBox builds a minimal ISO-BMFF box header plus payload.
-func synthBox(format string, payload []byte) ([]byte, error) {
-	if len(payload) > 0xFFFFFF {
-		return nil, fmt.Errorf("%s payload too large: %d", format, len(payload))
-	}
-	size := uint32(8 + len(payload))
-	out := make([]byte, 8, 8+len(payload))
-	out[0] = byte(size >> 24)
-	out[1] = byte(size >> 16)
-	out[2] = byte(size >> 8)
-	out[3] = byte(size)
-	copy(out[4:8], format)
-	return append(out, payload...), nil
 }

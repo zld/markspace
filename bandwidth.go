@@ -16,6 +16,9 @@ type BandwidthSample struct {
 // a byte budget that follows a sliding-window bandwidth estimate.
 type BudgetPlan struct {
 	BudgetBytes int64
+	// NeededBytes is the cost of every validated interval before budgeting;
+	// SpentBytes is what was admitted.
+	NeededBytes int64
 	SpentBytes  int64
 	Deferred    []Interval
 	Anomalies   []AnomalyError
@@ -26,6 +29,7 @@ type BudgetPlan struct {
 type BudgetDecision struct {
 	Interval Interval `json:"interval"`
 	Need     int64    `json:"need_bytes"`
+	Rate     int64    `json:"estimate_bytes_per_s"`
 	Allowed  bool     `json:"allowed"`
 	After    int64    `json:"remaining_bytes"`
 }
@@ -66,9 +70,13 @@ type BudgetRequest struct {
 	Seq      int
 }
 
-// PlanBudget walks requests in canonical order and admits those that fit in the
-// remaining budget. Rejected requests are deferred, with the shortfall
-// recorded, so a later run can resume from the checkpoint.
+// PlanBudget walks requests in time order and admits those that fit in the
+// remaining byte budget. At each interval it samples the sliding-window
+// bandwidth estimate and credits the bytes that link could have delivered
+// since the previous decision, capped at the configured budget. A falling
+// estimate therefore shrinks future allowance without any state beyond the
+// samples, and deferrals record the exact shortfall. The computation is pure
+// integer arithmetic so reruns produce identical decisions.
 func PlanBudget(requests []BudgetRequest, budget int64, samples []BandwidthSample, window SlidingWindow, part string) BudgetPlan {
 	plan := BudgetPlan{BudgetBytes: budget}
 	if budget < 0 {
@@ -82,10 +90,32 @@ func PlanBudget(requests []BudgetRequest, budget int64, samples []BandwidthSampl
 		}
 		return sorted[i].Seq < sorted[j].Seq
 	})
+	// credit accumulates bytes*ns of bandwidth allowance so integer
+	// arithmetic never loses the sub-byte remainder. The budget is a ceiling:
+	// the window can restore allowance spent earlier, but never raise the
+	// total above the configured budget.
+	var credit int64
+	var prevAt int64
+	havePrev := false
 	for _, r := range sorted {
+		plan.NeededBytes += r.Bytes
 		rate, _ := window.Estimate(samples, r.Interval.Start)
-		_ = rate // the rate explains variance; admission is byte-exact
-		d := BudgetDecision{Interval: r.Interval, Need: r.Bytes, After: remaining}
+		if havePrev && r.Interval.Start > prevAt && rate > 0 {
+			elapsed := r.Interval.Start - prevAt
+			if elapsed > 0 && rate <= (1<<62)/elapsed {
+				credit += rate * elapsed
+				if whole := credit / 1_000_000_000; whole > 0 {
+					credit -= whole * 1_000_000_000
+					remaining += whole
+					if remaining > budget {
+						remaining = budget
+					}
+				}
+			}
+		}
+		prevAt = r.Interval.Start
+		havePrev = true
+		d := BudgetDecision{Interval: r.Interval, Need: r.Bytes, Rate: rate, After: remaining}
 		if r.Bytes <= remaining {
 			remaining -= r.Bytes
 			plan.SpentBytes += r.Bytes

@@ -142,10 +142,11 @@ func ReorderStream(pkts []RTPPacket, opts ReorderOptions) ([]RTPPacket, []Anomal
 			}
 			holeStart, holeEnd := prev+1, k-1
 			count := int(holeEnd - holeStart + 1)
-			// Wait-window rule: declare the hole only once at least
-			// WaitWindow later positions have been observed. A short
-			// trailing hole stays undecided and is not reported.
-			if uint64(last-k+1) < opts.WaitWindow {
+			// Wait-window rule: a hole is reported only once WaitWindow
+			// later sequence positions have been observed, so a late arrival
+			// is not misreported as loss. A short trailing hole therefore
+			// stays undecided rather than being guessed.
+			if uint64(last-k) < opts.WaitWindow {
 				continue
 			}
 			stats.Missing += count

@@ -6,8 +6,8 @@ import (
 	"fmt"
 )
 
-// EBML element IDs interpreted by the scanner. Anything else is skipped by its
-// declared size.
+// EBML element IDs interpreted by the scanner. Everything else is skipped by
+// its declared size.
 const (
 	IDEBML          = uint32(0x1A45DFA3)
 	IDDocType       = uint32(0x4282)
@@ -30,6 +30,8 @@ const (
 	IDCRC32         = uint32(0xBF)
 )
 
+// DefaultMaxElementSize bounds a single element's declared payload so a hostile
+// size field cannot trigger an unbounded allocation.
 const DefaultMaxElementSize = 64 << 20
 
 var ErrTruncated = errors.New("truncated input")
@@ -47,7 +49,7 @@ type Track struct {
 	CodecID      string
 	CodecPrivate []byte
 	DurationNs   int64
-	CodecFormat  string // "avcC"/"hvcC" once validation succeeds
+	CodecFormat  string // "avcC"/"hvcC" when configuration is recognised
 	ConfigOK     bool
 	ConfigError  string
 }
@@ -63,11 +65,12 @@ type Block struct {
 	FrameSHA [32]byte
 	Frame    []byte
 	Cluster  int
-	Valid    bool // set by the validation stage
+	Valid    bool   // set by ValidateMedia
+	Reason   string // why validation rejected the block, empty when valid
 }
 
-// ClusterInfo records the container facts needed to validate a cluster as a
-// unit and to recover only sane time ranges.
+// ClusterInfo records the container facts used to validate a cluster as a unit
+// and to recover only sane time ranges.
 type ClusterInfo struct {
 	Index       int
 	Offset      int64
@@ -85,6 +88,7 @@ type ClusterInfo struct {
 	CRCOK       bool
 }
 
+// ParseResult is the scanner's complete structural view of one input part.
 type ParseResult struct {
 	Tracks       []Track
 	Blocks       []Block
@@ -107,13 +111,18 @@ type scanner struct {
 	durs    map[uint64]int64
 }
 
-// ParseMedia structurally scans a Matroska/WebM byte stream. Structural
-// anomalies never abort the scan: after a damaged block or header the scanner
-// continues at the next cluster boundary it can identify. It never reads past
-// len(data).
+// ParseMedia scans a Matroska/WebM byte stream with the default element limit.
 func ParseMedia(data []byte, part string) *ParseResult {
+	return ParseMediaLimit(data, part, DefaultMaxElementSize)
+}
+
+// ParseMediaLimit is ParseMedia with an explicit single-element size limit.
+func ParseMediaLimit(data []byte, part string, maxElem int64) *ParseResult {
+	if maxElem <= 0 {
+		maxElem = DefaultMaxElementSize
+	}
 	s := &scanner{
-		data: data, maxElem: DefaultMaxElementSize, part: part,
+		data: data, maxElem: maxElem, part: part,
 		res:   &ParseResult{TimecodeNs: DefaultTimecodeScaleNs, Bytes: int64(len(data))},
 		scale: DefaultTimecodeScaleNs, durs: map[uint64]int64{},
 	}
@@ -136,9 +145,8 @@ func (s *scanner) anomaly(code ErrorCode, off int64, msg string) *AnomalyError {
 	return &a
 }
 
-// readHeader returns done=true only when the range is exhausted. A non-nil
-// anomaly means the header at off is unusable; h may still be partly filled so
-// callers can salvage a truncated master.
+// readHeader decodes the element ID and size at off. done means the range is
+// exhausted; a non-nil anomaly means this header is unusable.
 func (s *scanner) readHeader(off, limit int64) (h header, ae *AnomalyError, done bool) {
 	if off >= limit {
 		return h, nil, true
@@ -207,9 +215,13 @@ func isMaster(id uint32) bool {
 	return false
 }
 
+// walk parses elements in [off, limit). Structural damage is recorded as an
+// anomaly and the walk resumes at the next defensible boundary; it never reads
+// outside data or outside limit.
 func (s *scanner) walk(off, limit int64, depth int, cl *clusterCtx) {
 	if depth > 16 {
 		s.res.Anomalies = append(s.res.Anomalies, *s.anomaly(CodeOutOfBounds, off, "nesting deeper than 16"))
+		s.damage(cl)
 		return
 	}
 	for off < limit {
@@ -219,7 +231,8 @@ func (s *scanner) walk(off, limit int64, depth int, cl *clusterCtx) {
 		}
 		if ae != nil {
 			s.res.Anomalies = append(s.res.Anomalies, *ae)
-			if nx := s.nextBoundary(off+1, limit); nx >= 0 {
+			s.damage(cl)
+			if nx := s.nextBoundary(off+1, limit); nx > off {
 				off = nx
 				continue
 			}
@@ -230,75 +243,92 @@ func (s *scanner) walk(off, limit int64, depth int, cl *clusterCtx) {
 		if !h.unknown {
 			end = h.dataStart + h.size
 		}
-		if end > limit {
-			// Declared payload overruns the enclosing bound: truncation.
-			code := CodeOutOfBounds
-			if h.id == IDSimpleBlock || h.id == IDBlock {
-				code = CodeTruncatedBlock
+		overrun := !h.unknown && end > limit
+
+		if h.id == IDTrackEntry {
+			if overrun {
+				a := s.anomaly(CodeOutOfBounds, off, fmt.Sprintf("TrackEntry end %d exceeds bound %d", end, limit))
+				s.res.Anomalies = append(s.res.Anomalies, *a)
+				s.damage(cl)
+				return
 			}
-			a := s.anomaly(code, off, fmt.Sprintf("declared end %d exceeds bound %d", end, limit))
-			a.Recoverable = false
-			s.res.Anomalies = append(s.res.Anomalies, *a)
-			if h.id == IDCluster {
-				// Salvage whatever complete children remain before EOF.
-				s.res.UnknownSized += boolInt(h.unknown)
-				if cl == nil {
-					c := s.startCluster(off, h.dataStart, h.unknown)
-					s.walk(h.dataStart, limit, depth+1, c)
-					s.finishCluster(c, limit, true)
-				}
-				off = limit
-				continue
-			}
-			return
-		}
-		switch {
-		case h.id == IDTrackEntry:
 			s.parseTrackEntry(h, end)
 			off = end
-		case isMaster(h.id):
+			continue
+		}
+
+		if isMaster(h.id) {
 			if h.unknown {
 				s.res.UnknownSized++
 			}
 			childLimit := end
+			truncated := false
 			if h.unknown {
 				childLimit = limit
 				if h.id == IDCluster {
 					childLimit = s.clusterEnd(h.dataStart, limit)
 				}
+			} else if overrun {
+				childLimit = limit
+				truncated = true
+				code := CodeOutOfBounds
+				msg := fmt.Sprintf("element end %d exceeds file bound %d", end, limit)
+				if h.id == IDCluster {
+					code = CodeTruncatedBlock
+					msg = fmt.Sprintf("cluster end %d exceeds file bound %d", end, limit)
+				}
+				a := s.anomaly(code, off, msg)
+				a.Recoverable = false
+				s.res.Anomalies = append(s.res.Anomalies, *a)
 			}
 			if h.id == IDCluster {
 				c := s.startCluster(off, h.dataStart, h.unknown)
+				if truncated {
+					c.damaged = true
+				}
 				s.walk(h.dataStart, childLimit, depth+1, c)
-				s.finishCluster(c, childLimit, false)
+				s.finishCluster(c, childLimit, truncated || c.damaged)
 			} else {
 				s.walk(h.dataStart, childLimit, depth+1, cl)
 			}
-			if h.unknown {
+			switch {
+			case h.unknown:
 				off = childLimit
-			} else {
+			case truncated:
+				off = limit
+			default:
 				off = end
 			}
-		default:
-			if h.unknown {
-				a := s.anomaly(CodeUnknownSize, off, "unknown-length non-master element")
-				s.res.Anomalies = append(s.res.Anomalies, *a)
-				return
-			}
-			s.leaf(h, end, cl)
-			off = end
+			continue
 		}
-		if off <= h.dataStart && h.hdr <= 0 {
+
+		// Leaf element.
+		if h.unknown {
+			a := s.anomaly(CodeUnknownSize, off, "unknown-length non-master element")
+			s.res.Anomalies = append(s.res.Anomalies, *a)
+			s.damage(cl)
 			return
 		}
+		if overrun {
+			code := CodeOutOfBounds
+			if h.id == IDSimpleBlock || h.id == IDBlock {
+				code = CodeTruncatedBlock
+			}
+			a := s.anomaly(code, off, fmt.Sprintf("element end %d exceeds file bound %d", end, limit))
+			a.Recoverable = false
+			s.res.Anomalies = append(s.res.Anomalies, *a)
+			s.damage(cl)
+			return
+		}
+		s.leaf(h, end, cl)
+		off = end
 	}
 }
 
-func boolInt(b bool) int {
-	if b {
-		return 1
+func (s *scanner) damage(cl *clusterCtx) {
+	if cl != nil {
+		cl.damaged = true
 	}
-	return 0
 }
 
 func (s *scanner) nextBoundary(from, limit int64) int64 {
@@ -325,7 +355,7 @@ func (s *scanner) leaf(h header, end int64, cl *clusterCtx) {
 	data := s.data[h.dataStart:end]
 	switch h.id {
 	case IDTimecodeScale:
-		if v, ok := readUint(data); ok && v > 0 {
+		if v, ok := readUint(data); ok && v > 0 && v <= 1<<40 {
 			s.scale = v
 			s.res.TimecodeNs = v
 		}
@@ -334,6 +364,7 @@ func (s *scanner) leaf(h header, end int64, cl *clusterCtx) {
 			s.ticks = int64(v)
 			if cl != nil {
 				cl.ticks = int64(v)
+				cl.hasTicks = true
 			}
 		}
 	case IDCRC32:
@@ -361,8 +392,7 @@ func readUint(b []byte) (uint64, bool) {
 	return v, true
 }
 
-// parseTrackEntry reads the flat children of one TrackEntry. Nested masters in
-// a track entry are skipped by size.
+// parseTrackEntry reads the flat children of one TrackEntry.
 func (s *scanner) parseTrackEntry(h header, end int64) {
 	t := Track{}
 	off := h.dataStart
@@ -375,7 +405,7 @@ func (s *scanner) parseTrackEntry(h header, end int64) {
 			return
 		}
 		if ch.unknown || ch.dataStart+ch.size > end {
-			a := s.anomaly(CodeOutOfBounds, off, "track entry child overruns TrackEntry")
+			a := s.anomaly(CodeOutOfBounds, off, "TrackEntry child overruns TrackEntry")
 			s.res.Anomalies = append(s.res.Anomalies, *a)
 			return
 		}
@@ -405,4 +435,40 @@ func (s *scanner) parseTrackEntry(h header, end int64) {
 	}
 	s.res.Tracks = append(s.res.Tracks, t)
 	s.durs[t.Number] = t.DurationNs
+}
+
+// ValidateTracks parses avcC/hvcC CodecPrivate records with go-mp4 and records
+// one anomaly per invalid configuration. It is the validate stage's codec step.
+func ValidateTracks(res *ParseResult, part string) {
+	if res == nil {
+		return
+	}
+	for i := range res.Tracks {
+		t := &res.Tracks[i]
+		t.ConfigOK = true
+		if len(t.CodecPrivate) == 0 {
+			continue
+		}
+		format, err := ValidateCodecPrivate(t.CodecID, t.CodecPrivate)
+		t.CodecFormat = format
+		if err == nil {
+			continue
+		}
+		t.ConfigOK = false
+		t.ConfigError = err.Error()
+		var ae *AnomalyError
+		if errors.As(err, &ae) {
+			ae.Track = t.Number
+			ae.Part = part
+			ae.Stage = StageValidate
+			res.Anomalies = append(res.Anomalies, *ae)
+			continue
+		}
+		an := newAnomaly(CodeBadCodecPrivate, StageValidate, part, 0, "codec")
+		an.Track = t.Number
+		an.Message = err.Error()
+		an.Recoverable = true
+		res.Anomalies = append(res.Anomalies, an)
+	}
+	SortAnomalies(res.Anomalies)
 }

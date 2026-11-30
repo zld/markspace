@@ -6,16 +6,6 @@ import (
 	"strings"
 )
 
-// Stage identifies the processing phase in which an anomaly was observed.
-type Stage string
-
-const (
-	StageScan      Stage = "scan"
-	StageValidate  Stage = "validate"
-	StageRestore   Stage = "restore"
-	StageSummarize Stage = "summarize"
-)
-
 // ErrorCode is a stable machine-readable code. Codes are part of the manifest
 // contract and must not be renamed casually.
 type ErrorCode string
