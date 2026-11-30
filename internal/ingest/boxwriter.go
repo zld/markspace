@@ -25,12 +25,6 @@ func WriteBox(typ string, parts ...[]byte) []byte {
 	return out
 }
 
-// WriteFullBox prefixes version+flags (full box header payload convention).
-func WriteFullBox(version byte, flags uint32, body []byte) []byte {
-	out := []byte{version, byte(flags >> 16), byte(flags >> 8), byte(flags)}
-	return append(out, body...)
-}
-
 // WriteMtim emits one custom timeline-item box consumed by ParseMP4.
 func WriteMtim(id uint32, tick, duration uint64, inputBytes uint32) []byte {
 	p := append(beU32(id), beU64(tick)...)

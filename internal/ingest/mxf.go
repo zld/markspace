@@ -106,12 +106,12 @@ func (r *MXFResult) dispatch(key [16]byte, v []byte, offset int64) *Damage {
 			return &Damage{CodeTruncated, offset, fmt.Sprintf("item payload want 24 got %d", len(v))}
 		}
 		r.Items = append(r.Items, MediaItem{
-			ItemID:      int32(binary.BigEndian.Uint32(v[0:4])),
-			Source:      SourceMXF,
-			Offset:      offset,
-			Tick:        int64(binary.BigEndian.Uint64(v[4:12])),
-			DurationTik: int64(binary.BigEndian.Uint64(v[12:20])),
-			InputBytes:  int64(binary.BigEndian.Uint32(v[20:24])),
+			ItemID:        int32(binary.BigEndian.Uint32(v[0:4])),
+			Source:        SourceMXF,
+			Offset:        offset,
+			Tick:          int64(binary.BigEndian.Uint64(v[4:12])),
+			DurationTicks: int64(binary.BigEndian.Uint64(v[12:20])),
+			InputBytes:    int64(binary.BigEndian.Uint32(v[20:24])),
 		})
 	case KeyMXFTransform:
 		if len(v) != 4 {

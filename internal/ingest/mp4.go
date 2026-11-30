@@ -211,12 +211,12 @@ func (r *MP4Result) parseItem(payload []byte, offset int64) *Damage {
 		return &Damage{CodeTruncated, offset, fmt.Sprintf("mtim want 24 got %d", len(payload))}
 	}
 	r.Items = append(r.Items, MediaItem{
-		ItemID:      int32(binary.BigEndian.Uint32(payload[0:4])),
-		Source:      SourceMP4,
-		Offset:      offset,
-		Tick:        int64(binary.BigEndian.Uint64(payload[4:12])),
-		DurationTik: int64(binary.BigEndian.Uint64(payload[12:20])),
-		InputBytes:  int64(binary.BigEndian.Uint32(payload[20:24])),
+		ItemID:        int32(binary.BigEndian.Uint32(payload[0:4])),
+		Source:        SourceMP4,
+		Offset:        offset,
+		Tick:          int64(binary.BigEndian.Uint64(payload[4:12])),
+		DurationTicks: int64(binary.BigEndian.Uint64(payload[12:20])),
+		InputBytes:    int64(binary.BigEndian.Uint32(payload[20:24])),
 	})
 	return nil
 }

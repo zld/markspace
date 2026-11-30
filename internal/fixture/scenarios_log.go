@@ -67,8 +67,8 @@ func normalRTP(_ bool) []byte {
 	var frames [][]byte
 	ssrc := uint32(0x42424242)
 	seqFor := func(item int) uint16 {
-		// item n maps to seq n+100; item 5 intentionally has no packet.
-		return uint16(100 + item)
+		// item n maps to seq RTPSeqBase+n; item 5 intentionally has no packet.
+		return uint16(ingest.RTPSeqBase + item)
 	}
 	add := func(item int) {
 		mediaTick := uint64(baseTickMXF + int(item-1)*tickStep)

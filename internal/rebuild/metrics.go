@@ -1,8 +1,6 @@
 package rebuild
 
 import (
-	"sort"
-
 	"mediatrace/internal/ingest"
 )
 
@@ -123,18 +121,4 @@ func compareSeq(a, b uint16) int {
 	default:
 		return 0
 	}
-}
-
-// SortedDamage returns damage records ordered by stream then offset.
-func SortedDamage(in Input) []TaggedDamage {
-	st := &State{}
-	st.collectDamage(in)
-	out := st.Damage
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Stream == out[j].Stream {
-			return out[i].Offset < out[j].Offset
-		}
-		return out[i].Stream < out[j].Stream
-	})
-	return out
 }

@@ -39,12 +39,12 @@ type ColorDesc struct {
 
 // MediaItem is one timeline item parsed from MXF or MP4, with source offsets.
 type MediaItem struct {
-	ItemID      int32  `json:"item_id"`
-	Source      Source `json:"source"`
-	Offset      int64  `json:"offset"` // byte offset of the record in its file
-	Tick        int64  `json:"tick"`   // raw time in the track's own clock
-	DurationTik int64  `json:"duration_ticks"`
-	InputBytes  int64  `json:"input_bytes"`
+	ItemID        int32  `json:"item_id"`
+	Source        Source `json:"source"`
+	Offset        int64  `json:"offset"` // byte offset of the record in its file
+	Tick          int64  `json:"tick"`   // raw time in the track's own clock
+	DurationTicks int64  `json:"duration_ticks"`
+	InputBytes    int64  `json:"input_bytes"`
 }
 
 // TrackMeta is the merged per-track metadata carried alongside the items.
@@ -57,6 +57,10 @@ type TrackMeta struct {
 	Crops      []CropRect  `json:"crops"`
 	Colors     []ColorDesc `json:"colors"`
 }
+
+// RTPSeqBase is the sequence-number base in the generated captures: packet
+// for item n carries sequence RTPSeqBase+n, so item 1 starts at seq 101.
+const RTPSeqBase = 100
 
 // EventRecord is one client event, already split out of the EVT1 log stream.
 type EventRecord struct {

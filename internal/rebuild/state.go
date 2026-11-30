@@ -11,10 +11,6 @@ import (
 	"mediatrace/internal/ingest"
 )
 
-// Policy selects which source wins when MXF and MP4 disagree. An empty policy
-// leaves a genuine conflict ambiguous and blocks delivery.
-type Policy = ingest.Source
-
 // Input bundles every parsed stream for one rebuild run.
 type Input struct {
 	MXF    *ingest.MXFResult
@@ -71,9 +67,9 @@ func Build(in Input) *State {
 	st.Color = resolveColor(in.MXF.Meta.Colors, in.MP4.Meta.Colors, in.ColorPolicy)
 
 	clocks := buildClocks(in)
-	// Index events and RTP packets by item id and by sequence for gap analysis.
+	// Index events and RTP packets by item id for the per-item join.
 	eventByItem := indexEvents(in.Events, clocks.event)
-	rtpByItem, rtpSeen := indexRTP(in.RTP, clocks.rtp)
+	rtpByItem := indexRTP(in.RTP, clocks.rtp)
 
 	items := collectItems(in)
 	sort.Slice(items, func(i, j int) bool {
@@ -106,8 +102,6 @@ func Build(in Input) *State {
 		}
 		st.Points = append(st.Points, pt)
 	}
-	// RTP sequence gap analysis is attached through metrics, not points.
-	_ = rtpSeen
 	return st
 }
 
@@ -164,25 +158,25 @@ func indexEvents(res *ingest.EventResult, c clock.Clock) map[int32]int64 {
 }
 
 // indexRTP dedupes by RTP sequence number and maps the owning item to its RTP
-// timestamp. Packet-to-item ownership uses seq-100 in the generated fixtures;
-// the mapping table is derived from the observed sequence range.
-func indexRTP(res *ingest.RTPResult, c clock.Clock) (map[int32]int64, map[uint16]bool) {
+// timestamp. Packet-to-item ownership follows ingest.RTPSeqBase in the
+// generated captures (seq 101 -> item 1).
+func indexRTP(res *ingest.RTPResult, c clock.Clock) map[int32]int64 {
 	out := map[int32]int64{}
 	seen := map[uint16]bool{}
 	if res == nil {
-		return out, seen
+		return out
 	}
 	for _, rec := range res.Records {
 		if seen[rec.Seq] {
 			continue
 		}
 		seen[rec.Seq] = true
-		itemID := int32(rec.Seq) - 100 + 1 // seq 101 -> item 1
+		itemID := int32(rec.Seq) - ingest.RTPSeqBase + 1
 		if itemID >= 1 {
 			out[itemID] = c.ToNanos(int64(rec.TS))
 		}
 	}
-	return out, seen
+	return out
 }
 
 func resolveColor(mxf, mp4 []ingest.ColorDesc, policy ingest.Source) ColorResolution {
