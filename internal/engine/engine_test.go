@@ -178,3 +178,29 @@ func TestCleanCaptureHasNoDamageEvents(t *testing.T) {
 		}
 	}
 }
+
+func TestResumeMatchesIndependentFullRun(t *testing.T) {
+	cap := buildCapture(t)
+	// The full run writes to its own directory; the resumed run must reach
+	// the same digest from a checkpoint written elsewhere and then fed to
+	// it, so neither shares incidental state.
+	fullDir := filepath.Join(t.TempDir(), "full")
+	full, err := Run(Options{Capture: cap, Dir: fullDir, CheckpointEvery: 128})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumeDir := filepath.Join(t.TempDir(), "resume")
+	if _, err := Run(Options{Capture: cap, Dir: resumeDir, CheckpointEvery: 128}); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := Run(Options{Capture: cap, Dir: resumeDir, CheckpointEvery: 128, Resume: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed.Digest != full.Digest {
+		t.Fatalf("independent digest mismatch: %s vs %s", full.Digest, resumed.Digest)
+	}
+	if resumed.BytesRead != 0 {
+		t.Fatalf("full-cover resume read %d bytes", resumed.BytesRead)
+	}
+}

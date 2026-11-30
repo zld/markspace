@@ -74,6 +74,7 @@ flags:
   --no-decode             skip FFmpeg evidence measurement
   --quiet                 print only the summary counts
   --corrupt-checkpoint    damage one committed block so a later --resume recovers
+  --no-ffmpeg             synthetic corpus without FFmpeg (no decoded evidence)
 
 exit codes: 0 clean, 2 locatable anomalies, 3 unrecoverable input or index
 `)
@@ -88,6 +89,7 @@ type demoOptions struct {
 	noDecode        bool
 	quiet           bool
 	corruptCheck    bool
+	noFFmpeg        bool
 }
 
 func cmdDemo(args []string) int {
@@ -102,6 +104,8 @@ func cmdDemo(args []string) int {
 	fs.BoolVar(&opt.quiet, "quiet", false, "print summary counts only")
 	fs.BoolVar(&opt.corruptCheck, "corrupt-checkpoint", false,
 		"after the run, damage one committed checkpoint block so the next --resume must recover")
+	fs.BoolVar(&opt.noFFmpeg, "no-ffmpeg", false,
+		"generate a synthetic corpus without FFmpeg; evidence is reported as unavailable")
 	if err := fs.Parse(args); err != nil {
 		return exitFatal
 	}
@@ -140,6 +144,7 @@ func demo(opt demoOptions, inj fixture.Injections) int {
 
 	m, err := fixture.Generate(fixture.Options{
 		Dir: opt.work, DurationMS: 3200, Seed: 7, Inject: inj,
+		NoFFmpeg: opt.noFFmpeg,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "tsregress: generate: %v\n", err)
@@ -244,11 +249,15 @@ func compareAll(m *fixture.Manifest, opt demoOptions, evs map[string]map[string]
 				ClaimedNS: seg.DurationMS * 1_000_000, VideoFrames: seg.VideoFrames,
 				Hash: seg.Hash,
 			})
-			if f, err := mp4probe.Probe(filepath.Join(opt.work, seg.MP4File)); err == nil {
-				containers[key] = f
+			if seg.MP4File != "" {
+				if f, err := mp4probe.Probe(filepath.Join(opt.work, seg.MP4File)); err == nil {
+					containers[key] = f
+				}
 			}
-			if h, err := fixture.HashFile(filepath.Join(opt.work, seg.MP4File)); err == nil {
-				actual[key] = h
+			if seg.MP4File != "" {
+				if h, err := fixture.HashFile(filepath.Join(opt.work, seg.MP4File)); err == nil {
+					actual[key] = h
+				}
 			}
 			if e := evs[r.Name][key]; e != nil && e.Decoded {
 				evMap[key] = &rendition.Evidence{
@@ -266,7 +275,7 @@ func compareAll(m *fixture.Manifest, opt demoOptions, evs map[string]map[string]
 		rep := rendition.Compare(rendition.Inputs{
 			Manifest: rm, Container: containers, Evidence: evMap,
 			Events: runs[i].summary.Events, Tracks: runs[i].tracks,
-			ActualHash: actual,
+			ActualHash: actual, NoContainer: opt.noFFmpeg,
 		}, frameNS)
 		merged.Segments = append(merged.Segments, rep.Segments...)
 		merged.Issues = append(merged.Issues, rep.Issues...)

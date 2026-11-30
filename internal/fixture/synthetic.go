@@ -35,9 +35,10 @@ func generateSynthetic(opts Options, mediaDir string) (*Manifest, error) {
 			return nil, err
 		}
 		var all []byte
+		cc := map[int]uint8{}
 		for idx := 0; idx < renderSegments; idx++ {
 			segStart := int64(idx) * int64(segDur)
-			ts := syntheticSegment(segStart, segDur, r.VideoBPS)
+			ts := syntheticSegment(segStart, segDur, r.VideoBPS, cc)
 			p := filepath.Join(dir, fmt.Sprintf("seg-%03d.ts", idx))
 			if err := os.WriteFile(p, ts, 0o644); err != nil {
 				return nil, err
@@ -75,14 +76,13 @@ func generateSynthetic(opts Options, mediaDir string) (*Manifest, error) {
 
 // syntheticSegment emits a transport stream of segMS length with a PAT, a
 // PMT, PCR on the video PID, and alternating video/audio payloads.
-func syntheticSegment(startMS int64, segMS int, videoBPS int64) []byte {
+func syntheticSegment(startMS int64, segMS int, videoBPS int64, cc map[int]uint8) []byte {
 	const (
 		pmtPID  = 0x1000
 		videoID = 0x100
 		audioID = 0x101
 	)
 	var out []byte
-	cc := map[int]uint8{}
 	write := func(pid int, pusi bool, payload []byte, pcr *uint64) {
 		pkt := make([]byte, 188)
 		pkt[0] = 0x47
@@ -138,6 +138,9 @@ func syntheticSegment(startMS int64, segMS int, videoBPS int64) []byte {
 		0x1B, 0xE0 | byte(videoID>>8), byte(videoID & 0xFF), 0xF0, 0x00,
 		0x0F, 0xE0 | byte(audioID>>8), byte(audioID & 0xFF), 0xF0, 0x00})...)
 
+	// Continuity counters arrive from the caller and persist across
+	// segments, so the joined stream has the per-PID sequence a continuous
+	// encoder would emit.
 	write(psi.PIDPAT, true, pat, nil)
 	write(pmtPID, true, pmt, nil)
 

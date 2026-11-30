@@ -31,6 +31,10 @@ type Inputs struct {
 	// ActualHash maps a segment key to the SHA-256 of the fragment on disk,
 	// so the manifest's declaration can be verified against content.
 	ActualHash map[string]string
+	// NoContainer suppresses the "container unreadable" anomaly for a
+	// corpus that publishes transport streams only, such as the synthetic
+	// no-FFmpeg fallback.
+	NoContainer bool
 }
 
 // TrackAttribute records which track a set of anomalies belongs to and
@@ -130,6 +134,21 @@ func Compare(in Inputs, toleranceNS int64) Report {
 			sr := SegmentReport{Rendition: r.Name, Index: seg.Index, Name: seg.Name}
 			c := in.Container[key]
 			e := in.Evidence[key]
+			if c == nil && in.Container != nil {
+				if _, probed := in.Container[key]; !probed {
+					if in.NoContainer {
+						c = nil // comparisons are intentionally skipped
+					} else {
+						sr.Issues = append(sr.Issues, fault.Event{
+							Code: fault.CodeContentMismatch, Source: fault.SourceRender,
+							Severity: fault.SevError, Recovery: fault.RecoveredNone,
+							Track: fault.Track("container"), PIDKnown: false, PacketOffset: -1,
+							TimeNS: seg.StartNS, TimeKnown: true,
+							Detail: fmt.Sprintf("%s: container unreadable", key),
+						})
+					}
+				}
+			}
 			if seg.Hash != "" && in.ActualHash != nil {
 				actual := in.ActualHash[key]
 				if actual != "" && actual != seg.Hash {
@@ -146,14 +165,7 @@ func Compare(in Inputs, toleranceNS int64) Report {
 					})
 				}
 			}
-			if c == nil {
-				sr.Issues = append(sr.Issues, fault.Event{
-					Code: fault.CodeContentMismatch, Source: fault.SourceRender,
-					Severity: fault.SevError, Recovery: fault.RecoveredNone,
-					Track: fault.Track("container"), PIDKnown: false, PacketOffset: -1,
-					Detail: fmt.Sprintf("%s: container unreadable", key),
-				})
-			} else {
+			if c != nil {
 				sr.Tracks = append(sr.Tracks, compareTracks(key, seg, c, e, toleranceNS, &sr)...)
 			}
 			sr.Events = overlapEvents(in.Events, seg.StartNS, seg.StartNS+seg.ClaimedNS)
