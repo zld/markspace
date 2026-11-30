@@ -217,15 +217,27 @@ func verifyTimelines(file *mp4.File, mf manifest.MediaFile, rep *Report) error {
 	return nil
 }
 
+// compareKeyframes checks the manifest's random-access list against the
+// parsed sample table in both directions: a manifest keyframe that the table
+// does not mark as sync, and a sync sample the manifest omits, are both
+// reported.
 func compareKeyframes(trackID uint32, want []int, idx *mp4.Index) error {
 	got := make(map[int]bool, len(idx.Keyframes))
 	for _, kf := range idx.Keyframes {
 		got[kf.SampleIndex] = true
 	}
+	wantSet := make(map[int]bool, len(want))
 	for _, w := range want {
+		wantSet[w] = true
 		if !got[w] {
 			return clock.Wrap(trackID, 0, clock.StageVerify, "keyframes",
 				fmt.Errorf("manifest lists sample %d as a keyframe but the sample table marks no sync sample there", w))
+		}
+	}
+	for _, kf := range idx.Keyframes {
+		if !wantSet[kf.SampleIndex] {
+			return clock.Wrap(trackID, kf.Offset, clock.StageVerify, "keyframes",
+				fmt.Errorf("sample %d is a sync sample in the media but is missing from the manifest's keyframe list", kf.SampleIndex))
 		}
 	}
 	return nil
@@ -331,6 +343,17 @@ func verifySegments(file *mp4.File, mf manifest.MediaFile, rep *Report) error {
 			return err
 		}
 		rep.Segments = append(rep.Segments, results...)
+		for _, r := range results {
+			if r.Err != nil {
+				rep.Failures = append(rep.Failures, clock.Wrap(mt.ID, 0, clock.StageVerify, "segment",
+					fmt.Errorf("segment %s: %w", r.Name, r.Err)))
+				continue
+			}
+			if !r.Match {
+				rep.Failures = append(rep.Failures, clock.Wrap(mt.ID, 0, clock.StageVerify, "segment",
+					fmt.Errorf("segment %s: digest %s does not match manifest %s", r.Name, r.Got, r.Want)))
+			}
+		}
 	}
 	return nil
 }

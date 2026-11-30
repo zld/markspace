@@ -201,3 +201,22 @@ func TestVerifyReportsUntrackedManifestTrack(t *testing.T) {
 		t.Fatal("expected failures for missing track")
 	}
 }
+
+func TestSegmentMismatchIsAFailure(t *testing.T) {
+	dir := fixtureDir(t)
+	m, err := manifest.Load(filepath.Join(dir, "v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Files[0].Tracks[0].Segments[0].SHA256 = verify.HashBytes([]byte("tampered"))
+	rep, err := verify.Verify(m, verify.Options{ManifestPath: filepath.Join(dir, "v1.json")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.SegmentHashMatch != 0 {
+		t.Errorf("segment_hash_match = %d, want 0", rep.SegmentHashMatch)
+	}
+	if len(rep.Failures) == 0 {
+		t.Fatal("a segment mismatch must produce a located failure")
+	}
+}
