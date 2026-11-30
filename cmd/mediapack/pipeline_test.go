@@ -46,6 +46,18 @@ func TestInterruptResumeVerify(t *testing.T) {
 	if m.MaxAlignErr.Permille() >= 1000 {
 		t.Fatalf("alignment error >= 1 tick")
 	}
+	// Re-running the demo over the verified directory must be a no-op
+	// with an identical manifest digest.
+	if code := runPipeline(Config{Dir: dir, Seed: 17}); code != 0 {
+		t.Fatalf("re-run exit = %d", code)
+	}
+	m2, err := manifest.Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m2.Digest != m.Digest {
+		t.Fatalf("re-run changed manifest digest")
+	}
 }
 
 func TestDeterministicManifest(t *testing.T) {

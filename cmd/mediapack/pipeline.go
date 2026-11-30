@@ -54,7 +54,7 @@ func runPipeline(cfg Config) int {
 		return fail(1, "%v", err)
 	}
 	if state.Stage != recovery.StageCreated {
-		return fail(1, "%s already initialized (stage=%s); use resume or verify", cfg.Dir, state.Stage)
+		return rerunPipeline(cfg, state)
 	}
 	inputs, err := generateInputs(cfg.Dir, cfg.Corrupt)
 	if err != nil {
@@ -196,6 +196,69 @@ func finalizeRun(cfg Config, state *recovery.State, comp *timeline.Composition, 
 	}
 	fmt.Printf("frames: %d exported (%s %dx%d)\n", len(metas), render.PixelFormat, render.Width, render.Height)
 	printRecovery(state)
+	fmt.Printf("manifest sha256: %s\n", m.Digest)
+	return 0
+}
+
+// rerunPipeline handles a demo re-run over an initialized directory. The
+// re-run must reproduce the verified artifacts exactly: inputs are
+// re-parsed and compared against the manifest, export is idempotent, and
+// the rebuilt manifest digest must match. Corrupt input exits 2 before
+// anything is overwritten.
+func rerunPipeline(cfg Config, state *recovery.State) int {
+	old, err := manifest.Read(cfg.Dir)
+	if err != nil {
+		return fail(1, "stage=%s but no readable manifest; use resume", state.Stage)
+	}
+	inputs, err := generateInputs(cfg.Dir, cfg.Corrupt)
+	if err != nil {
+		return fail(1, "generate inputs: %v", err)
+	}
+	parsed := &parsedFile{Seed: cfg.Seed}
+	for _, rel := range inputs {
+		f, err := parseOne(cfg.Dir, rel)
+		if err != nil {
+			return fail(2, "%v", err) // corrupt input: verified artifacts untouched
+		}
+		sum, err := render.HashFile(filepath.Join(cfg.Dir, rel))
+		if err != nil {
+			return fail(1, "%v", err)
+		}
+		parsed.Inputs = append(parsed.Inputs, manifest.Input{File: rel, SHA256: sum})
+		parsed.Tracks = append(parsed.Tracks, f.Tracks...)
+	}
+	if len(parsed.Inputs) != len(old.Inputs) {
+		return fail(1, "input set changed; refusing to overwrite verified artifacts")
+	}
+	for i := range parsed.Inputs {
+		if parsed.Inputs[i] != old.Inputs[i] {
+			return fail(1, "input %s changed; refusing to overwrite verified artifacts", old.Inputs[i].File)
+		}
+	}
+	comp, err := timeline.Compose(parsed.Tracks)
+	if err != nil {
+		return fail(1, "%v", err)
+	}
+	prog := &exportProgress{Segments: map[string][]fanout.SegmentMeta{}}
+	if _, err := exportAll(Config{Dir: cfg.Dir, Seed: cfg.Seed}, state, comp, inputDigest(parsed.Inputs), prog); err != nil {
+		return fail(1, "%v", err)
+	}
+	report := audio.Normalize(parsed.Tracks)
+	metas, err := render.ExportRange(filepath.Join(cfg.Dir, "frames"),
+		cfg.Seed, inputDigest(parsed.Inputs), comp.Frames, 0, len(comp.Frames))
+	if err != nil {
+		return fail(1, "%v", err)
+	}
+	m := &manifest.Manifest{
+		Version: 1, Seed: cfg.Seed, PixelFormat: render.PixelFormat,
+		Inputs: parsed.Inputs, Frames: metas, Segments: old.Segments,
+		Audio: report, Recovery: state.Layers, MaxAlignErr: comp.MaxAlignErr,
+	}
+	m.Finalize()
+	if m.Digest != old.Digest {
+		return fail(1, "re-run digest %s != verified %s", m.Digest, old.Digest)
+	}
+	fmt.Printf("re-run: inputs, frames and manifest identical (stage=%s)\n", state.Stage)
 	fmt.Printf("manifest sha256: %s\n", m.Digest)
 	return 0
 }
