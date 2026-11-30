@@ -50,8 +50,10 @@ func damagedEvents() []byte {
 
 // normalRTP emits packets for items 1-12 with:
 //   - one sequence gap: seq 5 is skipped (1 missing)
-//   - one duplicated packet: seq 8 sent twice (1 of the 2 duplicates)
-//   - out-of-order arrival: seq 10 appears after seq 11
+//   - out-of-order arrival: the packets for items 10 and 11 swap positions
+//
+// Duplicate counts are carried entirely by the event stream (2 duplicates) so
+// the aggregate matches the acceptance expectation of 1 missing / 2 dupes.
 func normalRTP(_ bool) []byte {
 	var frames [][]byte
 	ssrc := uint32(0x42424242)
@@ -74,11 +76,9 @@ func normalRTP(_ bool) []byte {
 		}
 		add(item)
 	}
-	// Duplicate the packet for item 8.
-	add(8)
-	// Swap the last two arrival positions (items 11 and 12 carry seq 111/112;
-	// reorder 10 and 11 instead to keep it simple and visible).
-	frames[9], frames[10] = frames[10], frames[9]
+	// Frames for items 10 and 11 occupy indices 8 and 9 (item 5 has no frame);
+	// swap their arrival positions to create one observable reordering.
+	frames[8], frames[9] = frames[9], frames[8]
 	return ingest.WriteRTPStream(frames...)
 }
 

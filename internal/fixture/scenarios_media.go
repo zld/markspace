@@ -129,7 +129,7 @@ func normalMP4(conflict bool) []byte {
 	if conflict {
 		cp, tc, mc = 22, 1, 1
 	}
-	color := colr(cp, tc, mc, false)
+	color := colr(cp, tc, mc, true) // full-range, matching the MXF description
 	clap := ingest.WriteBox("clap",
 		be32(0), be32(0), be32(1280), be32(720),
 		be32(1), be32(1), be32(1), be32(1))

@@ -33,9 +33,9 @@ func TestAllFixturesParseAndRecover(t *testing.T) {
 			if len(ev.Records) != b.WantItems+b.WantDupes {
 				t.Fatalf("event records = %d want %d", len(ev.Records), b.WantItems+b.WantDupes)
 			}
-			// 11 unique packets (gap at item 5) + 1 duplicate = 12 frames.
-			if len(rtp.Records) != b.WantItems-1+1 {
-				t.Fatalf("rtp records = %d want %d", len(rtp.Records), b.WantItems)
+			// 11 unique packets: one sequence gap at item 5, no duplicates.
+			if len(rtp.Records) != b.WantItems-1 {
+				t.Fatalf("rtp records = %d want %d", len(rtp.Records), b.WantItems-1)
 			}
 			if b.DamageExpected {
 				if len(mxf.Damage)+len(mp4.Damage)+len(ev.Damage)+len(rtp.Damage) == 0 {
