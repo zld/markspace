@@ -8,10 +8,16 @@ audio or video, and it never contacts a network service.
 
 ## Requirements
 
-- macOS (Darwin), Go 1.23 or newer
+- macOS (Darwin); Go toolchain 1.24 or newer
 - `github.com/abema/go-mp4 v1.7.4` for `avcC`/`hvcC` validation
 - `github.com/pion/rtp v1.10.6` for RTP parsing
 - No GUI, no database, no external service
+
+The project targets Go 1.23, but the pinned `github.com/pion/rtp v1.10.6`
+declares `go 1.24.0` in its own `go.mod`. `go mod tidy` therefore raises this
+module's `go` directive to 1.24.0 (or the toolchain automatically upgrades);
+building with Go 1.24+ is required. The `go.mod` requires both dependencies at
+the exact pinned versions.
 
 ## Build and test
 

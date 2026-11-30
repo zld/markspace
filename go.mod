@@ -1,6 +1,6 @@
 module mediaarchive
 
-go 1.27.0
+go 1.24.0
 
 require (
 	github.com/abema/go-mp4 v1.7.4
