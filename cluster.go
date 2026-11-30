@@ -1,0 +1,217 @@
+package archive
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"hash/crc32"
+	"sort"
+)
+
+// clusterCtx carries the per-cluster facts collected while walking the
+// children of one Cluster element.
+type clusterCtx struct {
+	idx       int
+	info      ClusterInfo
+	ticks     int64
+	hasCRC    bool
+	crcOff    int64
+	crcEnd    int64
+	crcExp    uint32
+	blockFrom int
+}
+
+func (s *scanner) startCluster(off, dataStart int64, unknown bool) *clusterCtx {
+	idx := len(s.res.Clusters)
+	c := &clusterCtx{
+		idx:       idx,
+		blockFrom: len(s.res.Blocks),
+		info: ClusterInfo{
+			Index: idx, Offset: off, DataStart: dataStart, UnknownSize: unknown,
+			BlockFrom: len(s.res.Blocks),
+		},
+	}
+	return c
+}
+
+// finishCluster seals a cluster: assigns block ranges, time span, and verifies
+// its CRC-32 when present. A CRC failure invalidates every block in the
+// cluster, which is exactly the unit the restore stage refuses to copy.
+func (s *scanner) finishCluster(c *clusterCtx, end int64, truncated bool) {
+	if c == nil {
+		return
+	}
+	info := c.info
+	info.Truncated = truncated
+	info.End = end
+	info.BlockFrom = c.blockFrom
+	info.BlockTo = len(s.res.Blocks)
+	info.HasCRC = c.hasCRC
+	info.CRCExpected = c.crcExp
+	start, stop := int64(0), int64(0)
+	for i := c.blockFrom; i < len(s.res.Blocks); i++ {
+		b := &s.res.Blocks[i]
+		b.Cluster = c.idx
+		if i == c.blockFrom || b.TimeNs < start {
+			start = b.TimeNs
+		}
+		if b.EndNs > stop {
+			stop = b.EndNs
+		}
+	}
+	if stop < start {
+		stop = start
+	}
+	info.StartNs, info.EndNs = start, stop
+	if info.EndNs < info.StartNs {
+		info.EndNs = info.StartNs
+	}
+	if c.hasCRC {
+		from, to := c.crcEnd, end
+		if from < 0 || to > int64(len(s.data)) || to < from {
+			info.CRCOK = false
+		} else {
+			info.CRCActual = crc32.ChecksumIEEE(s.data[from:to])
+			info.CRCOK = info.CRCActual == c.crcExp
+		}
+		if !info.CRCOK && !truncated {
+			a := newAnomaly(CodeChecksumMismatch, StageValidate, s.part, c.crcOff, "cluster-crc")
+			a.Interval = Interval{Start: info.StartNs, End: info.EndNs}
+			a.Expected = fmt.Sprintf("crc32=%08x", c.crcExp)
+			a.Actual = fmt.Sprintf("crc32=%08x", info.CRCActual)
+			a.Message = fmt.Sprintf("cluster %d checksum mismatch", c.idx)
+			a.Recoverable = false
+			s.res.Anomalies = append(s.res.Anomalies, a)
+		}
+	} else {
+		info.CRCOK = true // absence of a CRC is not a failure
+	}
+	s.res.Clusters = append(s.res.Clusters, info)
+}
+
+// clusterValid reports whether a cluster's payload may be copied. A cluster is
+// copiable only when it was fully read, its CRC passed, and it has blocks.
+func clusterValid(cl ClusterInfo) bool {
+	return !cl.Truncated && cl.CRCOK && cl.BlockTo > cl.BlockFrom
+}
+
+// block parses one SimpleBlock or Block payload. Structural failures are
+// anomalies; the block is simply omitted and the caller keeps scanning.
+func (s *scanner) block(h header, data []byte, cl *clusterCtx, blockGroup bool) {
+	errorAt := func(code ErrorCode, msg string) {
+		a := s.anomaly(code, h.dataStart, msg)
+		if cl != nil {
+			a.Interval = Interval{Start: s.clusterStartNs(cl.ticks), End: s.clusterStartNs(cl.ticks)}
+		}
+		s.res.Anomalies = append(s.res.Anomalies, *a)
+	}
+	n := vintLen(firstByte(data))
+	if n == 0 || len(data) < n+3 {
+		errorAt(CodeTruncatedBlock, fmt.Sprintf("block payload is %d bytes, need at least %d", len(data), n+3))
+		return
+	}
+	track := uint64(0)
+	for i := 0; i < n; i++ {
+		b := data[i]
+		if i == 0 {
+			b &= byte(0xFF >> uint(n))
+		}
+		track = track<<8 | uint64(b)
+	}
+	rel := int16(binary.BigEndian.Uint16(data[n : n+2]))
+	flags := data[n+2]
+	if cl == nil {
+		errorAt(CodeBadBlock, "block outside a cluster")
+		return
+	}
+	ns, err := TimeNs(uint64(cl.ticks), rel, s.scale)
+	if err != nil {
+		code := CodeBadClock
+		if err == ErrClockOverflow {
+			code = CodeClockOverflow
+		}
+		errorAt(code, err.Error())
+		return
+	}
+	key := blockGroup == false && flags&0x80 != 0
+	frame := data[n+3:]
+	lacing := flags & 0x06
+	b := Block{
+		Track: track, TimeNs: ns, EndNs: ns, Keyframe: key,
+		Offset: h.dataStart, Size: len(data), Cluster: len(s.res.Clusters),
+	}
+	if lacing != 0 {
+		errorAt(CodeLacingUnsupported, fmt.Sprintf("lacing mode 0x%02x on track %d", lacing, track))
+		b.Valid = false
+	} else {
+		b.Frame = append([]byte(nil), frame...)
+		b.FrameSHA = sha256.Sum256(frame)
+	}
+	if dur := s.durs[track]; dur > 0 && ns <= 1<<62-dur {
+		b.EndNs = ns + dur
+	} else {
+		b.EndNs = ns
+	}
+	if _, ok := s.durs[track]; !ok {
+		a := s.anomaly(CodeBadBlock, h.dataStart, fmt.Sprintf("block references unknown track %d", track))
+		a.Interval = Interval{Start: ns, End: b.EndNs}
+		s.res.Anomalies = append(s.res.Anomalies, *a)
+		b.Valid = false
+	}
+	s.res.Blocks = append(s.res.Blocks, b)
+	if b.EndNs > s.res.MaxTimeNs {
+		s.res.MaxTimeNs = b.EndNs
+	}
+}
+
+func firstByte(b []byte) byte {
+	if len(b) == 0 {
+		return 0
+	}
+	return b[0]
+}
+
+func (s *scanner) clusterStartNs(ticks int64) int64 {
+	ns, err := TicksToNanos(ticks, s.scale)
+	if err != nil {
+		return 0
+	}
+	return ns
+}
+
+// ValidateMedia checks every parsed block against its cluster's integrity and
+// emits a manifest-ready conclusion for each block. It is the validation stage
+// of the job pipeline.
+func ValidateMedia(res *ParseResult) {
+	if res == nil {
+		return
+	}
+	for i := range res.Blocks {
+		b := &res.Blocks[i]
+		if b.Cluster < 0 || b.Cluster >= len(res.Clusters) {
+			b.Valid = false
+			continue
+		}
+		cl := res.Clusters[b.Cluster]
+		ok := clusterValid(cl) && b.Frame != nil
+		if ok {
+			want := sha256.Sum256(b.Frame)
+			ok = want == b.FrameSHA
+		}
+		b.Valid = ok
+	}
+}
+
+// SortBlocks defines the canonical block order used by restore and manifest.
+func SortBlocks(bs []Block) {
+	sort.SliceStable(bs, func(i, j int) bool {
+		a, b := bs[i], bs[j]
+		if a.TimeNs != b.TimeNs {
+			return a.TimeNs < b.TimeNs
+		}
+		if a.Track != b.Track {
+			return a.Track < b.Track
+		}
+		return a.Offset < b.Offset
+	})
+}

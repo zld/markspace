@@ -26,6 +26,7 @@ const (
 	CodeTruncatedHeader    ErrorCode = "EBML_TRUNCATED_HEADER"
 	CodeTruncatedBlock     ErrorCode = "EBML_TRUNCATED_BLOCK"
 	CodeUnknownSize        ErrorCode = "EBML_SIZE_UNDETERMINED"
+	CodeElementTooLarge    ErrorCode = "EBML_ELEMENT_TOO_LARGE"
 	CodeBadBlock           ErrorCode = "MATROSKA_BAD_BLOCK"
 	CodeBadClock           ErrorCode = "MATROSKA_BAD_CLOCK"
 	CodeClockOverflow      ErrorCode = "MATROSKA_CLOCK_OVERFLOW"
