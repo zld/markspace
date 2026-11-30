@@ -105,6 +105,8 @@ type pcrState struct {
 	Version   int         `json:"v"`
 	PID       int         `json:"pid"`
 	Adopted   bool        `json:"adopted"`
+	BaseNS    int64       `json:"base_ns"`
+	HasBase   bool        `json:"has_base"`
 	Stats     PCRStats    `json:"stats"`
 	Unwrapped uint64      `json:"unwrapped_acc"`
 	LastRaw   uint64      `json:"last_raw"`
@@ -114,14 +116,17 @@ type pcrState struct {
 
 // Snapshot serializes the PCR unwrapper, its stats and its timeline samples.
 func (a *PCRAnalyzer) Snapshot() ([]byte, error) {
-	// Only the first and last samples are needed to resume the timeline;
-	// carrying every sample would make each block larger than the last.
+	// A bounded tail of samples is enough to interpolate any event in the
+	// next checkpoint interval; it also keeps a block from growing with
+	// the length of the stream.
 	samples := a.samples
-	if len(samples) > 2 {
-		samples = []PCRSample{samples[0], samples[len(samples)-1]}
+	const keep = 512
+	if len(samples) > keep {
+		samples = samples[len(samples)-keep:]
 	}
 	st := pcrState{
-		Version: 1, PID: a.pid, Adopted: a.adopted, Stats: a.stats, Samples: samples,
+		Version: 1, PID: a.pid, Adopted: a.adopted, BaseNS: a.baseNS,
+		HasBase: a.hasBase, Stats: a.stats, Samples: samples,
 	}
 	st.Unwrapped, st.LastRaw, st.Started = a.unw.State()
 	return json.Marshal(st)
@@ -140,6 +145,8 @@ func (a *PCRAnalyzer) Restore(b []byte) error {
 	a.samples = st.Samples
 	a.pid = st.PID
 	a.adopted = st.Adopted
+	a.baseNS = st.BaseNS
+	a.hasBase = st.HasBase
 	a.unw.SetState(st.Unwrapped, st.LastRaw, st.Started)
 	if n := len(a.samples); n > 0 {
 		a.lastNS = a.samples[n-1].TimeNS

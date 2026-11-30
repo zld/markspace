@@ -28,9 +28,12 @@ type Inputs struct {
 	// Tracks maps a rendezvous to the elementary PIDs that carried it, so
 	// a parsing anomaly on a PID can be named as affecting that track.
 	Tracks map[string][]int
+	// ActualHash maps a segment key to the SHA-256 of the fragment on disk,
+	// so the manifest's declaration can be verified against content.
+	ActualHash map[string]string
 }
 
-// TrackAttribute records which outline a set of anomalies belongs to and
+// TrackAttribute records which track a set of anomalies belongs to and
 // where on the timeline they fall.
 type TrackAttribute struct {
 	Rendition string       `json:"rendition"`
@@ -127,6 +130,22 @@ func Compare(in Inputs, toleranceNS int64) Report {
 			sr := SegmentReport{Rendition: r.Name, Index: seg.Index, Name: seg.Name}
 			c := in.Container[key]
 			e := in.Evidence[key]
+			if seg.Hash != "" && in.ActualHash != nil {
+				actual := in.ActualHash[key]
+				if actual != "" && actual != seg.Hash {
+					sr.Issues = append(sr.Issues, fault.Event{
+						Code: fault.CodeContentMismatch, Source: fault.SourceRender,
+						Severity: fault.SevError, Recovery: fault.RecoveredNone,
+						Track: "segment", PIDKnown: false, PacketOffset: -1,
+						TimeNS: seg.StartNS, TimeKnown: true,
+						Detail: fmt.Sprintf("%s: manifest hash %s, actual %s",
+							key, short(seg.Hash), short(actual)),
+						Extra: map[string]string{
+							"rendition": key, "claimed": seg.Hash, "actual": actual,
+						},
+					})
+				}
+			}
 			if c == nil {
 				sr.Issues = append(sr.Issues, fault.Event{
 					Code: fault.CodeContentMismatch, Source: fault.SourceRender,
@@ -318,6 +337,13 @@ func attributeTracks(in Inputs) []TrackAttribute {
 		})
 	}
 	return out
+}
+
+func short(h string) string {
+	if len(h) <= 12 {
+		return h
+	}
+	return h[:12]
 }
 
 func hashJoin(hashes []string) string {

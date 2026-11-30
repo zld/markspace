@@ -43,6 +43,11 @@ type PCRAnalyzer struct {
 	lastNS  int64
 	seen    bool
 	adopted bool
+	// baseNS is the absolute nanosecond time of the first accepted sample.
+	// Reported times are relative to it so the shared timeline starts at
+	// zero no matter how high the original PCR base was.
+	baseNS  int64
+	hasBase bool
 }
 
 // NewPCRAnalyzer returns an analyzer for pcrPID.
@@ -133,7 +138,12 @@ func (a *PCRAnalyzer) Observe(p Packet) bool {
 		})
 		return false
 	}
-	ns := clock.ToNanoseconds(unwrapped)
+	absNS := clock.ToNanoseconds(unwrapped)
+	if !a.hasBase {
+		a.baseNS = absNS
+		a.hasBase = true
+	}
+	ns := absNS - a.baseNS
 	if kind == "wrap" {
 		a.stats.Wraps++
 		a.emit(fault.Event{

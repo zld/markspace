@@ -231,11 +231,12 @@ func compareAll(m *fixture.Manifest, opt demoOptions, evs map[string]map[string]
 	if err != nil || frameNS <= 0 {
 		frameNS = 40_000_000
 	}
-	var merged rendition.Report
+	merged := rendition.Report{Issues: []fault.Event{}}
 	for i, r := range m.Renditions {
 		mr := rendition.ManifestRendition{Name: r.Name, VideoBPS: r.VideoBPS}
 		containers := map[string]*mp4probe.File{}
 		evMap := map[string]*rendition.Evidence{}
+		actual := map[string]string{}
 		for _, seg := range r.Segments {
 			key := fmt.Sprintf("%s#%d", r.Name, seg.Index)
 			mr.Segments = append(mr.Segments, rendition.ManifestSegment{
@@ -245,6 +246,9 @@ func compareAll(m *fixture.Manifest, opt demoOptions, evs map[string]map[string]
 			})
 			if f, err := mp4probe.Probe(filepath.Join(opt.work, seg.MP4File)); err == nil {
 				containers[key] = f
+			}
+			if h, err := fixture.HashFile(filepath.Join(opt.work, seg.MP4File)); err == nil {
+				actual[key] = h
 			}
 			if e := evs[r.Name][key]; e != nil && e.Decoded {
 				evMap[key] = &rendition.Evidence{
@@ -262,6 +266,7 @@ func compareAll(m *fixture.Manifest, opt demoOptions, evs map[string]map[string]
 		rep := rendition.Compare(rendition.Inputs{
 			Manifest: rm, Container: containers, Evidence: evMap,
 			Events: runs[i].summary.Events, Tracks: runs[i].tracks,
+			ActualHash: actual,
 		}, frameNS)
 		merged.Segments = append(merged.Segments, rep.Segments...)
 		merged.Issues = append(merged.Issues, rep.Issues...)

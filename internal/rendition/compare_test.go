@@ -145,3 +145,31 @@ func TestIssuesEmptyIsNotNil(t *testing.T) {
 		t.Fatal("issues should serialize as [] not null")
 	}
 }
+
+func TestManifestHashVerifiedAgainstContent(t *testing.T) {
+	in := inputs(800_000_000, 800_000_000, 800_000_000, 40_000_000)
+	in.Manifest.Renditions[0].Segments[0].Hash = "claimed-abc"
+	in.ActualHash = map[string]string{"240p#0": "actual-xyz"}
+	rep := Compare(in, 40_000_000)
+	found := false
+	for _, e := range rep.Issues {
+		if e.Code == fault.CodeContentMismatch && e.Track == "segment" {
+			found = true
+			if e.Extra["claimed"] != "claimed-abc" || e.Extra["actual"] != "actual-xyz" {
+				t.Fatalf("issue extra = %+v", e.Extra)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("content mismatch not reported: %+v", rep.Issues)
+	}
+
+	// Matching hashes produce no issue.
+	in.ActualHash["240p#0"] = "claimed-abc"
+	rep = Compare(in, 40_000_000)
+	for _, e := range rep.Issues {
+		if e.Code == fault.CodeContentMismatch {
+			t.Fatalf("false content mismatch: %+v", e)
+		}
+	}
+}

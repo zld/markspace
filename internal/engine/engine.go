@@ -186,6 +186,62 @@ func Run(opts Options) (*Summary, error) {
 	return sum, nil
 }
 
+// stampNew places events that carry an input ordinal but no media time on
+// the shared timeline by interpolating between accepted PCR samples. Events
+// from the RTP and continuity layers have no clock of their own, and without
+// a position they could not be attached to a fragment interval. Stamping
+// happens when an event is drained into a checkpoint, so a stored event is
+// already final and a resumed run does not need to restamp it.
+func (d *detector) stampNew(evs []fault.Event) {
+	samples := d.pcr.Samples()
+	if len(samples) < 2 {
+		return
+	}
+	for i := range evs {
+		e := &evs[i]
+		if e.TimeKnown || e.Source == fault.SourcePCR {
+			continue
+		}
+		lo, hi := -1, -1
+		for k := range samples {
+			if samples[k].Ordinal <= e.Ordinal {
+				lo = k
+			}
+			if samples[k].Ordinal >= e.Ordinal {
+				hi = k
+				break
+			}
+		}
+		// A wrap sample is the only place the unwrapped clock jumps by most
+		// of its modulus; interpolating across it would place an event
+		// millions of seconds away. Fall back to the nearest sample instead.
+		if lo >= 0 && hi >= 0 && lo != hi && !acrossWrap(samples[lo], samples[hi]) {
+			a, b := samples[lo], samples[hi]
+			order := int64(b.Ordinal - a.Ordinal)
+			if order <= 0 {
+				continue
+			}
+			e.TimeNS = a.TimeNS + (b.TimeNS-a.TimeNS)*int64(e.Ordinal-a.Ordinal)/order
+			e.TimeKnown = true
+			continue
+		}
+		switch {
+		case lo >= 0:
+			e.TimeNS = samples[lo].TimeNS
+			e.TimeKnown = true
+		case hi >= 0:
+			e.TimeNS = samples[hi].TimeNS
+			e.TimeKnown = true
+		}
+	}
+}
+
+// acrossWrap reports whether b follows a clock wrap within an ordinal
+// interval short enough that linear interpolation would be meaningless.
+func acrossWrap(a, b ts.PCRSample) bool {
+	return b.Kind == "wrap" && b.TimeNS-a.TimeNS > 10*int64(1e9)
+}
+
 // mergeCounters copies the deterministic counters from a fully checkpointed
 // run into the resumed one.
 func mergeCounters(dst, src *Summary) {
@@ -356,6 +412,9 @@ func (d *detector) drainEvents() {
 	d.events = d.cc.EmitNew(d.events)
 	d.events = d.pcr.EmitNew(d.events)
 	d.events = d.psi.EmitNew(d.events)
+	if n := len(d.events) - d.eventMark; n > 0 {
+		d.stampNew(d.events[d.eventMark:])
+	}
 }
 
 // commitAll writes the manifest with a freshly chained entry list covering

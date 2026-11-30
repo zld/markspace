@@ -188,6 +188,12 @@ func Generate(opts Options) (*Manifest, error) {
 		opts.DurationMS = 3200
 	}
 	mediaDir := filepath.Join(opts.Dir, "media")
+	// Regeneration must not inherit fragments from a previous run with a
+	// different injection set; only the media tree is replaced, so an index
+	// or report directory beside it is left alone.
+	if err := os.RemoveAll(mediaDir); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(mediaDir, 0o755); err != nil {
 		return nil, err
 	}

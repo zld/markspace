@@ -145,9 +145,18 @@ func injectPCRSplice(pkts [][]byte, rendition string) {
 			p.setPCR((p.pcrBase() + shift) % clock.PCRModulus)
 		}
 	case "480p":
-		mid := idx[len(idx)/2]
-		p := tsPacket{pkts[mid]}
-		p.setPCR(p.pcrBase() - 45000)
+		// Rewind one sample far enough that the step back to the following
+		// sample is unambiguous, but well short of half the modulus. The
+		// rewound value must stay positive, so the rewind is bounded by the
+		// clock value at the chosen sample rather than by the modulus.
+		const rewind = 200_000 // 2.2 s at 90 kHz, far more than one frame
+		for k := len(idx) / 2; k < len(idx); k++ {
+			p := tsPacket{pkts[idx[k]]}
+			if p.pcrBase() >= rewind+20_000 {
+				p.setPCR(p.pcrBase() - rewind)
+				return
+			}
+		}
 	}
 }
 
