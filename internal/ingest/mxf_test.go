@@ -11,18 +11,6 @@ func klv(key [16]byte, payload []byte) []byte {
 	return append(out, payload...)
 }
 
-func beU64(v uint64) []byte {
-	b := make([]byte, 8)
-	binary.BigEndian.PutUint64(b, v)
-	return b
-}
-
-func beU32(v uint32) []byte {
-	b := make([]byte, 4)
-	binary.BigEndian.PutUint32(b, v)
-	return b
-}
-
 func buildMXFItem(id uint32, tick uint64, dur uint64, n uint32) []byte {
 	p := append(beU32(id), beU64(tick)...)
 	p = append(p, beU64(dur)...)
