@@ -2,6 +2,7 @@ package mp4
 
 import (
 	"bytes"
+	"encoding/binary"
 	"testing"
 
 	"mediasync/internal/clock"
@@ -251,5 +252,43 @@ func TestScanCTTSComposition(t *testing.T) {
 		if s.Composition != int64(i)*3000+1500 {
 			t.Fatalf("sample %d composition=%d want %d", i, s.Composition, i*3000+1500)
 		}
+	}
+}
+
+// mkrawBox builds a box with a 32-bit size prefix.
+func mkrawBox(typ string, payload []byte) []byte {
+	b := make([]byte, 8+len(payload))
+	binary.BigEndian.PutUint32(b, uint32(8+len(payload)))
+	copy(b[4:8], typ)
+	copy(b[8:], payload)
+	return b
+}
+
+func TestScanDeeplyNestedNoPanic(t *testing.T) {
+	// Deeply nested container boxes must fail cleanly, never overflow.
+	inner := mkrawBox("free", nil)
+	for i := 0; i < 200; i++ {
+		inner = mkrawBox("trak", inner)
+	}
+	file := mkrawBox("moov", inner)
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("panic: %v", r)
+		}
+	}()
+	Scan(bytes.NewReader(file), clock.Canonical, DefaultLimits())
+}
+
+func TestScanEmptyMoovToEOF(t *testing.T) {
+	// A moov with size 0 (extends to EOF) and no children must be rejected.
+	b := make([]byte, 8)
+	copy(b[4:8], "moov") // size stays 0
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("panic: %v", r)
+		}
+	}()
+	if _, err := Scan(bytes.NewReader(b), clock.Canonical, DefaultLimits()); err == nil {
+		t.Fatal("expected error for empty moov")
 	}
 }
