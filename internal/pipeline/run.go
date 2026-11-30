@@ -784,11 +784,19 @@ func probeCorrupt(ctx context.Context, opts Options, dirs layout, kind codec.Kin
 		rep.Detail = fe.Detail
 		return rep
 	}
+	parsed, _ := codec.Parse(data, kind, codec.Limit{})
 	if !opts.Measure {
-		// Parsing succeeded, so the flip is inside payload bytes. Without a
-		// decoder the best attribution is the byte itself; the code says the
-		// offset is where the input first diverges.
+		// Parsing succeeded, so the flip is inside payload bytes. Report the
+		// unit class the byte belongs to, which is the most specific fact
+		// available without a decoder.
 		rep.Code = fault.CodeDecodeFailed
+		if parsed != nil {
+			if u, ok := parsed.ContainingUnit(opts.CorruptAt); ok {
+				rep.Detail = fmt.Sprintf("byte at offset %d lies inside %v unit %d (code %d); decode skipped",
+					opts.CorruptAt, u.Type, u.Index, u.Code)
+				return rep
+			}
+		}
 		rep.Detail = fmt.Sprintf("byte at offset %d lies inside unit payload; decode skipped", opts.CorruptAt)
 		return rep
 	}
