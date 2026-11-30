@@ -96,14 +96,21 @@ func AsError(err error) *Error {
 // scheduler layers annotate failures with their node name but must not hide
 // the originating stable code and byte offset from callers.
 func Root(err error) *Error {
-	fe := AsError(err)
-	if fe == nil {
+	if err == nil {
 		return nil
 	}
-	for c := AsError(fe.Cause); c != nil; c = AsError(c.Cause) {
-		fe = c
+	var fe *Error
+	if !errors.As(err, &fe) {
+		// Plain OS/stdlib error: represent it once without re-wrapping itself.
+		return &Error{Code: CodeUnknown, Message: err.Error(), Offset: -1, Cause: err}
 	}
-	return fe
+	for {
+		var next *Error
+		if !errors.As(fe.Cause, &next) || next == fe {
+			return fe
+		}
+		fe = next
+	}
 }
 
 // AtOffset annotates any error with a byte offset. Unknown errors are first
