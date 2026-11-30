@@ -1,0 +1,11 @@
+# Local runtime output of the mediad demo / verify / migrate commands
+.mediad/
+
+# Go build and test artifacts
+*.test
+*.out
+coverage.txt
+
+# OS/editor noise
+.DS_Store
+*.swp
