@@ -1,7 +1,6 @@
 package ingest
 
 import (
-	"bytes"
 	"encoding/binary"
 	"os"
 	"path/filepath"
@@ -244,5 +243,3 @@ func rotationMatrix(deg int32) [9]int32 {
 		return [9]int32{one, 0, 0, 0, one, 0, 0, 0, 0x40000000}
 	}
 }
-
-var _ = bytes.MinRead

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
-	"io"
 	"os"
 
 	"mediapack/internal/model"
@@ -182,5 +181,3 @@ func klvString(b []byte) string {
 	}
 	return string(b)
 }
-
-var _ = io.EOF // keep io import if unused in future trims
