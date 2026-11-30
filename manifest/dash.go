@@ -15,10 +15,10 @@ type dashMPD struct {
 	XMLName xml.Name `xml:"MPD"`
 	Periods []struct {
 		SegmentTemplate struct {
-			Media      string `xml:"media,attr"`
-			Timescale  uint32 `xml:"timescale,attr"`
-			StartNumber int   `xml:"startNumber,attr"`
-			Timeline   struct {
+			Media       string `xml:"media,attr"`
+			Timescale   uint32 `xml:"timescale,attr"`
+			StartNumber int    `xml:"startNumber,attr"`
+			Timeline    struct {
 				Segments []struct {
 					T int64 `xml:"t,attr"`
 					D int64 `xml:"d,attr"`

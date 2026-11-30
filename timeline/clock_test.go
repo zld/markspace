@@ -112,16 +112,22 @@ func TestReplayPlanNearestCheckpoint(t *testing.T) {
 		{SegmentIndex: 1, EventIndex: 10, Unified: 10000},
 		{SegmentIndex: 2, EventIndex: 20, Unified: 20000},
 	}
-	plan := log.PlanReplay(25, 24500, cps)
-	if plan.SegmentIndex != 2 || plan.FromEvent != 20 || plan.Unified != 20000 {
-		t.Fatalf("nearest checkpoint not selected: %+v", plan)
+	plan := log.PlanReplay(25, 24500, 2, cps)
+	if plan.SegmentIndex != 1 || plan.FromEvent != 10 || plan.Unified != 10000 {
+		t.Fatalf("nearest completed segment before late one not selected: %+v", plan)
 	}
-	plan = log.PlanReplay(5, 4500, cps)
+	sliced := log.Slice(plan.FromEvent)
+	if len(sliced) != 20 || sliced[0].SampleIndex != 10 {
+		t.Fatalf("replay slice wrong: len=%d first=%d", len(sliced), sliced[0].SampleIndex)
+	}
+	// A late event in segment 0 must fall back to the origin.
+	plan = log.PlanReplay(5, 4500, 0, cps)
 	if plan.SegmentIndex != 0 || plan.FromEvent != 0 {
 		t.Fatalf("early replay should restart at origin: %+v", plan)
 	}
-	sliced := log.Slice(plan.FromEvent)
-	if len(sliced) != 30 || sliced[0].SampleIndex != 0 {
-		t.Fatalf("replay slice wrong: len=%d", len(sliced))
+	// Without a segment hint the time-ordered fallback still works.
+	plan = log.PlanReplay(25, 24500, -1, cps)
+	if plan.SegmentIndex != 2 || plan.FromEvent != 20 {
+		t.Fatalf("time-ordered fallback wrong: %+v", plan)
 	}
 }

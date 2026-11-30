@@ -111,12 +111,14 @@ func ParseMP4(path string) (*Segment, error) {
 				AtOffset(off).AtSample(int64(i))
 		}
 		seg.Samples = append(seg.Samples, Sample{
-			Index:   i,
-			Offset:  off,
-			Size:    sizes[i],
-			StartNS: ticksToNS(timeTicks, mdhd.Timescale),
-			DeltaNS: ticksToNS(uint64(deltas[i]), mdhd.Timescale),
-			Payload: payload,
+			Index:     i,
+			Offset:    off,
+			Size:      sizes[i],
+			StartNS:   ticksToNS(timeTicks, mdhd.Timescale),
+			DeltaNS:   ticksToNS(uint64(deltas[i]), mdhd.Timescale),
+			StartTick: timeTicks,
+			DeltaTick: deltas[i],
+			Payload:   payload,
 		})
 		cursor += int64(sizes[i])
 		timeTicks += uint64(deltas[i])
@@ -208,5 +210,7 @@ func ticksToNS(ticks uint64, rate uint32) int64 {
 	if rate == 0 {
 		return 0
 	}
-	return int64(ticks * 1_000_000_000 / uint64(rate))
+	// Round to nearest rather than truncate: VFR deltas are small integer
+	// tick counts and truncation would open gaps between adjacent samples.
+	return int64((ticks*1_000_000_000 + uint64(rate)/2) / uint64(rate))
 }

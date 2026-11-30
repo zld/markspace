@@ -11,14 +11,14 @@ type SilenceConfig struct {
 // SilenceInterval is one maximal run of silent samples on the segment
 // timeline, with per-sample statistics for auditing.
 type SilenceInterval struct {
-	Source       string
-	StartNS      int64
-	EndNS        int64
-	StartSample  int
-	EndSample    int // exclusive
-	SampleCount  int
-	ZeroBytes    int64
-	TotalBytes   int64
+	Source      string
+	StartNS     int64
+	EndNS       int64
+	StartSample int
+	EndSample   int // exclusive
+	SampleCount int
+	ZeroBytes   int64
+	TotalBytes  int64
 }
 
 // DetectSilence walks samples in sample-time order (not fixed frame spacing),

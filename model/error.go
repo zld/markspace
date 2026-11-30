@@ -47,6 +47,7 @@ type MediaError struct {
 	Source   string
 	Offset   int64
 	Sample   int64
+	Segment  int // owning segment index, or -1 when not applicable
 	Message  string
 }
 
@@ -67,7 +68,7 @@ func (e *MediaError) Error() string {
 
 // NewError builds a MediaError with no byte or sample position.
 func NewError(cat ErrorCategory, source, msg string) *MediaError {
-	return &MediaError{Category: cat, Source: source, Offset: -1, Sample: -1, Message: msg}
+	return &MediaError{Category: cat, Source: source, Offset: -1, Sample: -1, Segment: -1, Message: msg}
 }
 
 // AtOffset annotates the error with a byte offset.
@@ -79,6 +80,12 @@ func (e *MediaError) AtOffset(off int64) *MediaError {
 // AtSample annotates the error with a sample/RTP index.
 func (e *MediaError) AtSample(idx int64) *MediaError {
 	e.Sample = idx
+	return e
+}
+
+// AtSegment annotates the error with its owning segment index.
+func (e *MediaError) AtSegment(idx int) *MediaError {
+	e.Segment = idx
 	return e
 }
 

@@ -74,21 +74,19 @@ func NewClock(cfg ClockConfig) *Clock {
 }
 
 // unwrap expands a modular value against the previous expanded value. It
-// returns the expanded value and whether a modular wrap was crossed.
+// returns the expanded value and whether a modular wrap (forward crossing of
+// the span boundary) occurred. A small forward modular step always yields a
+// positive expanded delta, including across the boundary; only a genuinely
+// backwards or implausibly large step produces a negative/large delta.
 func unwrap(prev, raw uint64, span uint64) (uint64, bool) {
 	half := span / 2
-	delta := int64((raw - prev) % span)
-	if delta < 0 {
-		delta += int64(span)
+	modDelta := (raw - (prev % span)) % span
+	if modDelta > half {
+		// Raw value lies in the previous cycle: true backwards movement.
+		return prev - (span - modDelta), false
 	}
-	wrapped := false
-	if uint64(delta) > half { // raw is actually in the previous cycle
-		delta -= int64(span)
-	}
-	if delta < 0 {
-		wrapped = true
-	}
-	return prev + uint64(delta), wrapped
+	wrapped := prev%span+modDelta >= span
+	return prev + modDelta, wrapped
 }
 
 // ticksToNS converts an amount of clock ticks to whole nanoseconds.
@@ -118,25 +116,30 @@ func (c *Clock) Process(pkt *rtp.Packet, sampleIdx int64) (*PacketEvent, error) 
 	if seqWrapped {
 		c.seqCycles++
 	}
-	seqGap := int64(extSeq - c.lastExtSeq)
 
-	// Expand the timestamp first. Continuity is proven on the expanded delta:
-	// a legitimate wrap yields a small forward step; a true discontinuity
-	// yields a step larger than MaxJump in either direction.
+	// Expand the timestamp. With the corrected modular unwrap, a legitimate
+	// rollover produces a small positive delta; a true discontinuity produces
+	// a backwards delta or one larger than MaxJump in either direction.
 	extended, tsWrapped := unwrap(c.lastExtended, uint64(pkt.Timestamp), c.cfg.WrapSpan)
-	step := int64(extended - c.lastExtended)
+	rawStep := int64(extended - c.lastExtended)
+	step := rawStep
 	if step < 0 {
 		step = -step
 	}
 	if uint32(step) > c.cfg.MaxJump {
-		return nil, model.NewError(model.CatDiscontinuity, c.cfg.SegmentSource,
-			"RTP timestamp jump exceeds continuity bound").
+		cat := model.CatDiscontinuity
+		if tsWrapped {
+			cat = model.CatTimestampWrap
+		}
+		return nil, model.NewError(cat, c.cfg.SegmentSource,
+			"RTP timestamp step exceeds continuity bound").
 			AtSample(sampleIdx)
 	}
-	if tsWrapped && seqGap <= 0 {
-		// A wrap implies forward flow; a backwards sequence makes it ambiguous.
+	// A modular wrap must still advance the expanded clock. A backwards
+	// expanded delta means continuity was never established.
+	if tsWrapped && rawStep <= 0 {
 		return nil, model.NewError(model.CatTimestampWrap, c.cfg.SegmentSource,
-			"timestamp wrap observed without sequence continuity").
+			"timestamp wrap observed without forward continuity").
 			AtSample(sampleIdx)
 	}
 
@@ -180,3 +183,10 @@ func (c *Clock) SetBase(unified Unit, extended uint64) {
 
 // DriftPPM returns the latest sender clock drift estimate.
 func (c *Clock) DriftPPM() int64 { return c.driftPPM }
+
+// CfgSegment updates the owning segment index and source annotation while the
+// same clock is chained across multiple segments.
+func (c *Clock) CfgSegment(index int, source string) {
+	c.cfg.SegmentIndex = index
+	c.cfg.SegmentSource = source
+}

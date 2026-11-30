@@ -21,13 +21,13 @@ const (
 
 // Reference is one media segment entry resolved from a manifest.
 type Reference struct {
-	Index    int    // 0-based order on the media timeline
-	URI      string // raw URI as written in the manifest
-	FilePath string // absolute, contained local path
-	StartNS  int64  // declared start on the unified timeline (ns)
-	DurationNS int64 // declared duration (ns)
-	Source   string // manifest file the reference came from
-	Line     int    // 1-based line/element position in the source
+	Index      int    // 0-based order on the media timeline
+	URI        string // raw URI as written in the manifest
+	FilePath   string // absolute, contained local path
+	StartNS    int64  // declared start on the unified timeline (ns)
+	DurationNS int64  // declared duration (ns)
+	Source     string // manifest file the reference came from
+	Line       int    // 1-based line/element position in the source
 }
 
 // Playlist is the parsed, validated common view of a manifest.

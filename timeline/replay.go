@@ -73,9 +73,26 @@ type Checkpoint struct {
 
 // PlanReplay chooses the nearest checkpoint at or before the late event.
 // Checkpoints are taken at segment boundaries and must be ordered by time.
-func (l *EventLog) PlanReplay(lateSample int64, lateUnified Unit, checkpoints []Checkpoint) ReplayPlan {
+// lateSegment is the segment owning the late event: the chosen checkpoint is
+// the last completed segment strictly before it (falling back to the time
+// comparison when no segment index is available).
+func (l *EventLog) PlanReplay(lateSample int64, lateUnified Unit, lateSegment int, checkpoints []Checkpoint) ReplayPlan {
 	plan := ReplayPlan{FromEvent: 0, SegmentIndex: 0, Unified: 0, LateSample: lateSample}
 	for _, cp := range checkpoints {
+		if lateSegment >= 0 {
+			// Segment-ordered mode: take the last finalized segment strictly
+			// before the late segment. Timing is ignored here because VFR
+			// segment durations can make a prior segment's end time exceed a
+			// late packet's own timestamp.
+			if cp.SegmentIndex >= lateSegment {
+				break
+			}
+			plan.FromEvent = cp.EventIndex
+			plan.SegmentIndex = cp.SegmentIndex
+			plan.Unified = cp.Unified
+			continue
+		}
+		// Fallback for callers without a segment hint: pure time ordering.
 		if cp.Unified <= lateUnified {
 			plan.FromEvent = cp.EventIndex
 			plan.SegmentIndex = cp.SegmentIndex

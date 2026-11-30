@@ -47,7 +47,7 @@ func TestTruncatedMediaReportedWithOffset(t *testing.T) {
 	spec := WriteSpec{
 		Timescale: 1000,
 		Deltas:    []uint32{10, 10},
-		Payloads: [][]byte{{1, 2, 3, 4}, {5, 6, 7, 8}},
+		Payloads:  [][]byte{{1, 2, 3, 4}, {5, 6, 7, 8}},
 	}
 	if err := WriteMP4File(path, spec); err != nil {
 		t.Fatal(err)

@@ -8,12 +8,12 @@ import (
 // Fingerprint is a stable content hash of one sample's payload plus its
 // timing shape, with a back-reference to where the content came from.
 type Fingerprint struct {
-	Hash         uint64
-	Source       string
-	SampleIndex  int
-	StartNS      int64
-	DeltaNS      int64
-	DuplicateOf  string // source of the first occurrence when this is a repeat
+	Hash        uint64
+	Source      string
+	SampleIndex int
+	StartNS     int64
+	DeltaNS     int64
+	DuplicateOf string // source of the first occurrence when this is a repeat
 }
 
 // FingerprintTable deduplicates fingerprints while retaining every source
@@ -81,3 +81,15 @@ func (t *FingerprintTable) Duplicates() []Fingerprint {
 
 // DuplicateCount reports how many samples repeated an earlier fingerprint.
 func (t *FingerprintTable) DuplicateCount() int { return t.dupCount }
+
+// ResetFrom replaces this table's internal state with a copy of src's. It is
+// used by deterministic replay to swap a partially accumulated table for the
+// exactly-rebuilt one without invalidating any held pointer.
+func (t *FingerprintTable) ResetFrom(src *FingerprintTable) {
+	t.first = make(map[uint64]string, len(src.first))
+	for k, v := range src.first {
+		t.first[k] = v
+	}
+	t.rows = append([]Fingerprint(nil), src.rows...)
+	t.dupCount = src.dupCount
+}

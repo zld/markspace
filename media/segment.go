@@ -15,13 +15,15 @@ import (
 
 // Sample is one timed media sample on the segment-local timeline.
 type Sample struct {
-	Index    int    // 0-based sample index
-	Offset   int64  // byte offset inside the segment file
-	Size     uint32 // payload size in bytes
-	StartNS  int64  // start time relative to segment origin (ns)
-	DeltaNS  int64  // per-sample duration from stts (ns) — supports VFR
-	Payload  []byte
-	Silent   bool
+	Index     int    // 0-based sample index
+	Offset    int64  // byte offset inside the segment file
+	Size      uint32 // payload size in bytes
+	StartNS   int64  // start time relative to segment origin (ns)
+	DeltaNS   int64  // per-sample duration from stts (ns) — supports VFR
+	StartTick uint64 // exact start in media timescale ticks
+	DeltaTick uint32 // exact per-sample delta in ticks
+	Payload   []byte
+	Silent    bool
 }
 
 // Segment is the parsed view of one MP4 media segment.
@@ -130,7 +132,7 @@ func WriteMP4(w io.WriteSeeker, spec WriteSpec) error {
 	// stsd with one generic mp4a sample entry (8 reserved + payload fields).
 	mp4a := &boxWriter{typ: "mp4a"}
 	mp4aBody := make([]byte, 28)
-	binary.BigEndian.PutUint16(mp4aBody[8:10], 16) // channel count
+	binary.BigEndian.PutUint16(mp4aBody[8:10], 16)  // channel count
 	binary.BigEndian.PutUint16(mp4aBody[10:12], 16) // sample size
 	binary.BigEndian.PutUint32(mp4aBody[12:16], spec.Timescale)
 	mp4a.writeRaw(mp4aBody)
