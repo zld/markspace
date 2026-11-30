@@ -93,6 +93,9 @@ type Result struct {
 	// ResumedSegments is how many segments a resumed run reused from the
 	// checkpoint without rebuilding.
 	ResumedSegments int `json:"resumed_segments"`
+	// CacheRepairs is how many committed segments a resumed run found
+	// polluted and recomputed.
+	CacheRepairs int `json:"cache_repairs"`
 }
 
 // Demo runs the combined acceptance sample: a clean multi-rendition alignment

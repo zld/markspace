@@ -368,3 +368,43 @@ func TestVFRDurationsAreNotConstant(t *testing.T) {
 		t.Fatalf("VFR durations are constant: %v", seen)
 	}
 }
+
+func TestResumeRecomputesPollutedCache(t *testing.T) {
+	dir := t.TempDir()
+	first, err := Demo(Options{Seed: 7, OutDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Corrupt one cached object in place.
+	cacheDir := filepath.Join(dir, "align", "cache")
+	entries, err := os.ReadDir(cacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corrupted bool
+	for _, e := range entries {
+		if filepath.Ext(e.Name()) == ".bin" {
+			if err := os.WriteFile(filepath.Join(cacheDir, e.Name()), []byte("tampered"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			corrupted = true
+			break
+		}
+	}
+	if !corrupted {
+		t.Fatal("no cache object to corrupt")
+	}
+	second, err := ResumeDemo(Options{Seed: 7, OutDir: dir})
+	if err != nil {
+		t.Fatalf("resume after pollution: %v", err)
+	}
+	if second.CacheRepairs == 0 {
+		t.Fatalf("expected cache repairs, got 0")
+	}
+	if second.ManifestSHA256 != first.ManifestSHA256 {
+		t.Fatalf("digest changed after recompute: %s vs %s", second.ManifestSHA256, first.ManifestSHA256)
+	}
+	if second.DuplicateSegments != 0 {
+		t.Fatalf("duplicate segments=%d", second.DuplicateSegments)
+	}
+}

@@ -304,29 +304,42 @@ func (r *run) commit(sources []manifest.Source, plan *align.Plan, drifts []manif
 	if err != nil {
 		return err
 	}
-	r.res.ResumedSegments = state.Committed
-	// The first uncommitted segment (0-based) at which an injected
+	store, err := cache.Open(pathFor(r.opts.OutDir, "cache"))
+	if err != nil {
+		return err
+	}
+	// Verify the committed prefix. A segment whose cached bytes no longer
+	// match its recorded digest is cache pollution: the checkpoint is
+	// truncated at that point and the segment is recomputed below, which
+	// yields byte-identical data and therefore an unchanged manifest digest.
+	reusable := 0
+	for i := 0; i < state.Committed; i++ {
+		prev := cp.Committed[i]
+		_, res, verr := store.Get(prev.CacheKey)
+		if verr != nil || !res.Hit {
+			break
+		}
+		reusable++
+	}
+	if reusable < state.Committed {
+		// Drop the polluted tail so Append rebuilds it in order.
+		cp.Committed = cp.Committed[:reusable]
+		r.res.CacheRepairs = state.Committed - reusable
+		state = &pipeline.ResumeState{Committed: reusable, NextSegment: reusable + 1}
+	}
+	r.res.ResumedSegments = reusable
+	// The first uncommitted segment (1-based) at which an injected
 	// interruption stops the run.
 	crashAt := -1
 	if r.opts.CrashAfterSegments > 0 {
 		crashAt = r.opts.CrashAfterSegments
-	}
-	store, err := cache.Open(pathFor(r.opts.OutDir, "cache"))
-	if err != nil {
-		return err
 	}
 	rends := renditionNames(sources)
 	segEntries := make([]manifest.Segment, 0, len(committed))
 	newCommits := 0
 	for i, cs := range committed {
 		num := i + 1
-		if num < state.NextSegment {
-			prev := cp.Committed[i]
-			_, res, err := store.Get(prev.CacheKey)
-			if err != nil || !res.Hit {
-				return mserr.New(mserr.CacheCorrupt, "scenario.commit",
-					"committed segment %d no longer verifies: %v", num, err)
-			}
+		if num <= reusable {
 			segEntries = append(segEntries, manifest.Segment{
 				Number: num, Start: cs.Start, End: cs.End,
 				Duration: cs.End - cs.Start, Renditions: rends,
@@ -360,10 +373,6 @@ func (r *run) commit(sources []manifest.Source, plan *align.Plan, drifts []manif
 			Duration: cs.End - cs.Start, Renditions: rends,
 		})
 	}
-	// A correct resume rebuilds only uncommitted segments, so no segment is
-	// ever re-committed. newCommits counts legitimate work; DuplicateSegments
-	// stays at its zero value unless a rebuild of a committed segment were
-	// ever attempted, which the checkpoint's append guard would reject.
 	doc, err := manifest.Build(clock.Canonical.TicksPerSecond, sources, segEntries, drifts, nil)
 	if err != nil {
 		return err
