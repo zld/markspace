@@ -237,9 +237,11 @@ func buildFtyp() []byte {
 func buildMoov(specs []TrackSpec, tables []stblTables, opts MP4Options, empty bool) []byte {
 	var w boxWriter
 	moovAt := w.start("moov")
+	// mvhd duration is the longest track duration, in the 1ms movie
+	// timescale.
 	w.fullBox("mvhd", 0, 0, cat(
 		u32(0), u32(0), u32(1000),
-		u32(0),
+		u32(movieDurationMS(specs)),
 		u32(0x00010000),
 		u16(0x0100),
 		u16(0), u32(0), u32(0),
@@ -261,6 +263,25 @@ func buildMoov(specs []TrackSpec, tables []stblTables, opts MP4Options, empty bo
 	return w.buf
 }
 
+// trackDuration returns a track's total duration in its media timescale,
+// using the nominal frame duration; VFR fixtures are close enough for header
+// duration and the scanner uses the real per-frame durations regardless.
+func trackDuration(spec TrackSpec) uint32 {
+	return uint32(spec.Frames) * spec.FrameDur
+}
+
+// movieDurationMS returns the longest track duration in milliseconds.
+func movieDurationMS(specs []TrackSpec) uint32 {
+	var maxMS uint32
+	for _, spec := range specs {
+		ms := uint64(trackDuration(spec)) * 1000 / uint64(spec.Timescale)
+		if uint32(ms) > maxMS {
+			maxMS = uint32(ms)
+		}
+	}
+	return maxMS
+}
+
 func matrix() []byte {
 	vals := []uint32{0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000}
 	var out []byte
@@ -271,15 +292,16 @@ func matrix() []byte {
 }
 
 func writeTrak(w *boxWriter, spec TrackSpec, tbl []stblTables, empty bool) {
+	dur := trackDuration(spec)
 	trakAt := w.start("trak")
 	w.fullBox("tkhd", 0, 0x000007, cat(
 		u32(0), u32(0), u32(spec.ID), u32(0),
-		u32(0), u32(0), u32(0), u16(0), u16(0), u16(0), u16(0),
+		u32(dur), u32(0), u32(0), u16(0), u16(0), u16(0), u16(0),
 		matrix(), u32(uint32(spec.Width)<<16), u32(uint32(spec.Height)<<16),
 	))
 	mdiaAt := w.start("mdia")
 	w.fullBox("mdhd", 0, 0, cat(
-		u32(0), u32(0), u32(spec.Timescale), u32(0),
+		u32(0), u32(0), u32(spec.Timescale), u32(dur),
 		u16(0x55c4), u16(0),
 	))
 	w.fullBox("hdlr", 0, 0, cat(
