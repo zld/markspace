@@ -35,6 +35,13 @@ type Opts struct {
 	// InterleavePads adds free boxes between chunks so a remux relocates
 	// media without changing payload bytes.
 	InterleavePads bool
+	// Duration and Count, when Count > 0, synthesize Durations as Count copies
+	// of Duration ticks, overriding any explicit Durations.
+	Duration uint32
+	Count    int
+	// TotalPayloadBytes, when >0, distributes exactly this many payload bytes
+	// across samples so the fixture's media bitrate is controlled.
+	TotalPayloadBytes int64
 	// Payload overrides the generated sample bodies.
 	Payload [][]byte
 	// TruncateAt, when >0, cuts the final file to this many bytes.
@@ -288,17 +295,37 @@ func Render(opts Opts) ([]byte, error) {
 	if opts.Timescale == 0 {
 		opts.Timescale = 90000
 	}
+	if opts.Count > 0 {
+		durs := make([]uint32, opts.Count)
+		for i := range durs {
+			durs[i] = opts.Duration
+		}
+		opts.Durations = durs
+	}
 	if len(opts.Durations) == 0 {
 		return nil, fmt.Errorf("fixture: no durations")
 	}
 	n := len(opts.Durations)
 	sizes := make([]uint32, n)
 	var totalMedia uint64
+	even := int64(0)
+	remainder := int64(0)
+	if opts.TotalPayloadBytes > 0 && opts.Payload == nil {
+		even = opts.TotalPayloadBytes / int64(n)
+		remainder = opts.TotalPayloadBytes % int64(n)
+	}
 	for i, d := range opts.Durations {
 		totalMedia += uint64(d)
-		if opts.Payload != nil && i < len(opts.Payload) {
+		switch {
+		case opts.Payload != nil && i < len(opts.Payload):
 			sizes[i] = uint32(len(opts.Payload[i]))
-		} else {
+		case even > 0:
+			sz := even
+			if int64(i) < remainder {
+				sz++
+			}
+			sizes[i] = uint32(sz)
+		default:
 			sizes[i] = uint32(160 + (i*37)%80)
 		}
 	}
