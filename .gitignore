@@ -1,0 +1,16 @@
+# Build outputs
+/mediasync
+mediasync
+*.test
+*.out
+*.prof
+
+# Local run artifacts
+/media-demo/
+/media-retry/
+/media-fixtures/
+/tmp/
+
+# Editor and OS noise
+.DS_Store
+*.swp
