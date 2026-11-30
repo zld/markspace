@@ -46,6 +46,12 @@ func runFromInputs(cfg Config, sampleID, wavPath, rtpPath string, isResume bool)
 	if err := ensureDir(cfg.WorkDir); err != nil {
 		return fatal(err)
 	}
+	// Boundary: every read must stay inside the explicit input
+	// directory and every write under the working directory.
+	if !assertRoot(cfg.WorkDir, wavPath) || !assertRoot(cfg.WorkDir, rtpPath) {
+		return RunOutcome{ExitCode: ExitFatal,
+			FirstError: &StableError{Code: ErrPathOutsideRoot, Offset: 0}}
+	}
 	fr, ix, _, mappings, firstErr := prepare(wavPath, rtpPath, cfg.BlockFrames)
 	if fr == nil {
 		return RunOutcome{ExitCode: ExitCorruptInput, FirstError: firstErr}

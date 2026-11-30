@@ -99,7 +99,9 @@ func writeArtifacts(cfg Config, manifest *archive.Manifest, report *verify.Repor
 			delivered += e.ArchiveLength
 		}
 	}
-	report.SetVolume(delivered, 0)
+	// The delivered volume is measured from committed blocks and
+	// compared to the target without dropping or degrading any block.
+	report.SetVolume(delivered, cfg.VolumeTargetBytes)
 	if err := report.Finalize(); err != nil {
 		return fatal(err)
 	}

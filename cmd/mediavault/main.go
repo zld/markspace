@@ -48,6 +48,7 @@ type commonFlags struct {
 	queueCap       int
 	budgetBlocks   int
 	interruptAfter int
+	volumeTarget   int64
 	seed           int64
 	corrupt        string
 }
@@ -60,6 +61,7 @@ func parseCommon(args []string, isDemo bool) (commonFlags, error) {
 	fs.IntVar(&c.queueCap, "queue-cap", 8, "bounded job queue capacity")
 	fs.IntVar(&c.budgetBlocks, "budget-blocks", 0, "max blocks committed this run (0 = all)")
 	fs.IntVar(&c.interruptAfter, "interrupt-after", 0, "stop after N blocks and checkpoint")
+	fs.Int64Var(&c.volumeTarget, "volume-target-bytes", 0, "advisory output volume target; overshoot is reported, never enforced by dropping blocks")
 	fs.Int64Var(&c.seed, "seed", 7, "deterministic fixture seed")
 	fs.StringVar(&c.corrupt, "corrupt", "", "corruption to inject: partial-frame|truncated-header|bad-chunk-length")
 	if err := fs.Parse(args); err != nil {
@@ -87,7 +89,7 @@ func runDemo(args []string) int {
 	cfg := app.Config{
 		WorkDir: c.work, Workers: c.workers, QueueCap: c.queueCap,
 		BudgetBlocks: c.budgetBlocks, InterruptAfter: c.interruptAfter,
-		BlockFrames: blockFramesFlag(),
+		BlockFrames: blockFramesFlag(), VolumeTargetBytes: c.volumeTarget,
 	}
 	outcome := app.Run(cfg, spec, c.corrupt)
 	return emit(outcome)

@@ -35,6 +35,10 @@ type Config struct {
 	BudgetBlocks   int
 	InterruptAfter int
 	BlockFrames    int
+	// VolumeTargetBytes, when positive, is reported against the
+	// delivered volume. The target never relaxes a quality gate or
+	// drops a block; an overshoot is reported truthfully.
+	VolumeTargetBytes int64
 }
 
 // StableError is a code plus the first failing byte offset.
