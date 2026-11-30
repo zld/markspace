@@ -180,3 +180,51 @@ func TestScanAudioAndVideoTwoTracks(t *testing.T) {
 		t.Fatalf("name=%s", tl.Tracks[1].Name)
 	}
 }
+
+func TestScanNonFastStart(t *testing.T) {
+	// mdat before moov: the scanner must still resolve frames and report
+	// FastStart=false.
+	data, err := fixture.GenerateMP4(fixture.MP4Options{
+		Tracks: []fixture.TrackSpec{videoSpec(10)},
+		Seed:   1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tl, err := scanBytes(t, data)
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if tl.FastStart {
+		t.Fatalf("expected non-fast-start layout")
+	}
+	if len(tl.Tracks[0].Samples) != 10 {
+		t.Fatalf("samples=%d", len(tl.Tracks[0].Samples))
+	}
+}
+
+func TestScanNeverPanicsOnTruncation(t *testing.T) {
+	// Every truncation prefix must fail cleanly without panicking or
+	// fabricating a timeline.
+	base, err := fixture.GenerateMP4(fixture.MP4Options{
+		Tracks: []fixture.TrackSpec{videoSpec(20)}, Seed: 1, StartWithMoov: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for cut := 1; cut <= len(base); cut += 7 {
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Fatalf("panic at cut=%d: %v", cut, r)
+				}
+			}()
+			tl, err := Scan(bytes.NewReader(base[:cut]), clock.Canonical, DefaultLimits())
+			if cut < len(base) && err == nil && tl != nil {
+				// A prefix that omits trailing bytes of any box must be
+				// reported, never accepted as complete.
+				t.Fatalf("cut=%d accepted as complete", cut)
+			}
+		}()
+	}
+}
