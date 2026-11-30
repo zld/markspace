@@ -8,11 +8,11 @@ import "mediarc/internal/media"
 // Sample is one timed media unit. Payload is the verbatim source bytes and
 // SrcRange is the half-open byte interval they occupy in the input file.
 type Sample struct {
-	Index       uint32         // 0-based decode-order index within the track
-	Duration    uint32         // duration in the track's media time scale
-	Composition int64         // composition offset (cts-pts) in media ticks
-	Sync        bool           // keyframe / random-access point
-	Payload     []byte         // exact source bytes (never re-encoded)
+	Index       uint32          // 0-based decode-order index within the track
+	Duration    uint32          // duration in the track's media time scale
+	Composition int64           // composition offset (cts-pts) in media ticks
+	Sync        bool            // keyframe / random-access point
+	Payload     []byte          // exact source bytes (never re-encoded)
 	SrcRange    media.ByteRange // byte range inside the source container
 }
 
@@ -38,13 +38,13 @@ type Transition struct {
 
 // Track describes one container track plus its samples.
 type Track struct {
-	TrackID    uint32 // stable tkhd track ID
-	Kind       media.Kind
-	Handler    string // hdlr handler type, e.g. vide/soun
-	Timescale  uint32 // mdhd timescale
-	Duration   int64  // mdhd duration in media ticks
-	Samples    []Sample
-	Edits      []EditPoint
+	TrackID     uint32 // stable tkhd track ID
+	Kind        media.Kind
+	Handler     string // hdlr handler type, e.g. vide/soun
+	Timescale   uint32 // mdhd timescale
+	Duration    int64  // mdhd duration in media ticks
+	Samples     []Sample
+	Edits       []EditPoint
 	Transitions []Transition
 	// CodecConfig is the verbatim stsd sample-entry bytes, captured opaquely
 	// so no codec-specific knowledge is required to preserve it.

@@ -154,6 +154,54 @@ func TestBadOffsetSampleOutsideMdat(t *testing.T) {
 	}
 }
 
+func TestUnsupportedTrackWithoutSampleTable(t *testing.T) {
+	res, _ := buildContainer(t, "isom")
+	data := append([]byte(nil), res.Data...)
+	// Rename the stbl box so its sizes stay valid but no sample table is found.
+	idx := indexOf(data, []byte("stbl"))
+	if idx < 0 {
+		t.Fatal("stbl not found")
+	}
+	copy(data[idx:idx+4], []byte("zzzz"))
+	dir := t.TempDir()
+	path := filepath.Join(dir, "nostbl.mp4")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := demux.ParseMP4(path)
+	me := media.AsError(err)
+	if me == nil || me.Code != media.CodeUnsupportedTrack {
+		t.Fatalf("expected UNSUPPORTED_TRACK, got %v", err)
+	}
+	if me.Stage != media.StageParse {
+		t.Fatalf("wrong stage: %s", me.Stage)
+	}
+}
+
+func TestMissingMoovRejected(t *testing.T) {
+	// A file containing only an ftyp has no moov and must fail at parse.
+	res, _ := buildContainer(t, "isom")
+	ftypEnd := 0
+	for i := 0; i+8 <= len(res.Data); i++ {
+		if string(res.Data[i+4:i+8]) == "moov" {
+			ftypEnd = i
+			break
+		}
+	}
+	if ftypEnd == 0 {
+		t.Fatal("moov position not found")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ftyponly.mp4")
+	if err := os.WriteFile(path, res.Data[:ftypEnd], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := demux.ParseMP4(path)
+	if media.AsError(err) == nil {
+		t.Fatal("expected structured error for moov-less file")
+	}
+}
+
 func indexOf(haystack, needle []byte) int {
 	for i := 0; i+len(needle) <= len(haystack); i++ {
 		match := true

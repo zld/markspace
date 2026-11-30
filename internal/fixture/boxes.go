@@ -31,12 +31,12 @@ func writeTkhd(out *bytes.Buffer, trackID, timescale, duration uint32) {
 	p.Write(putU32(trackID))
 	p.Write(putU32(0)) // reserved0
 	p.Write(putU32(duration))
-	p.Write(make([]byte, 8)) // reserved1 [2]uint32
-	p.Write(putU16(0))       // layer
-	p.Write(putU16(0))       // alternate group
-	p.Write(putU16(0))       // volume
-	p.Write(putU16(0))       // reserved2
-	p.Write(make([]byte, 36)) // matrix [9]int32
+	p.Write(make([]byte, 8))    // reserved1 [2]uint32
+	p.Write(putU16(0))          // layer
+	p.Write(putU16(0))          // alternate group
+	p.Write(putU16(0))          // volume
+	p.Write(putU16(0))          // reserved2
+	p.Write(make([]byte, 36))   // matrix [9]int32
 	p.Write(putU32(0x00480000)) // width
 	p.Write(putU32(0x00480000)) // height
 	writeFullBoxTo(out, "tkhd", 0, 0x000003, p.Bytes())
@@ -115,8 +115,8 @@ func writeStsd(out *bytes.Buffer, tb *builtTrack) {
 	// the remuxer must reproduce it exactly.
 	var entry bytes.Buffer
 	entry.Write(fourCC(tb.spec.Codec4CC))
-	entry.Write(make([]byte, 6)) // reserved
-	entry.Write(putU16(1))        // data reference index
+	entry.Write(make([]byte, 6))    // reserved
+	entry.Write(putU16(1))          // data reference index
 	entry.Write(putU32(0x4D454449)) // magic 'MEDI' marker config
 	entry.Write(putU32(uint32(tb.spec.SampleLen)))
 	writeBoxTo(&p, tb.spec.Codec4CC, entry.Bytes())
@@ -169,8 +169,8 @@ func writeCtts(out *bytes.Buffer, count uint32) {
 
 func (tb *builtTrack) writeStco(out *bytes.Buffer) {
 	var p bytes.Buffer
-	p.Write(putU32(1))   // entry count
-	p.Write(putU32(0))   // placeholder chunk offset, patched after layout
+	p.Write(putU32(1)) // entry count
+	p.Write(putU32(0)) // placeholder chunk offset, patched after layout
 	writeFullBoxTo(out, "stco", 0, 0, p.Bytes())
 }
 

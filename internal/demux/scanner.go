@@ -154,7 +154,7 @@ func itoa64(v int64) string {
 	i := len(buf)
 	for u > 0 {
 		i--
-		buf[i] = byte('0'+u%10)
+		buf[i] = byte('0' + u%10)
 		u /= 10
 	}
 	if neg {
