@@ -21,3 +21,5 @@ func (c CodecResult) OffscreenFrameHashesDebug() []string {
 	}
 	return c.Offscreen.Framehashes
 }
+
+func rollbackActive(root string) (string, error) { return rollback.Active(root) }

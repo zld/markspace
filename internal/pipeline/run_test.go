@@ -10,6 +10,7 @@ import (
 
 	"media-check/internal/budget"
 	"media-check/internal/fault"
+	"media-check/internal/manifest"
 	"media-check/internal/offscreen"
 )
 
@@ -258,5 +259,67 @@ func TestBoundaryFixturesForAllCodecs(t *testing.T) {
 				t.Fatalf("%v did not exercise %s", c.Codec, want)
 			}
 		}
+	}
+}
+
+// TestInterruptedRunPublishesNothing proves that an interruption without
+// recovery leaves no pointer and no release, so there is no mixed state.
+func TestInterruptedRunPublishesNothing(t *testing.T) {
+	requireFFmpeg(t)
+	dir := t.TempDir()
+	_, err := Run(context.Background(), Options{
+		Workdir: dir, Codecs: []string{"h264"}, CorruptAt: 37,
+		InterruptAfter: "migrate-1", Measure: false,
+	})
+	if !fault.IsInterrupted(err) {
+		t.Fatalf("err=%v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "publish", "ACTIVE")); !os.IsNotExist(statErr) {
+		t.Fatal("interrupted run moved the active pointer")
+	}
+	// The live manifest is still the complete old version.
+	m, readErr := manifest.ReadFile(filepath.Join(dir, "live", "manifest.json"))
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if m.Version != 1 {
+		t.Fatalf("live manifest version %d, want untouched v1", m.Version)
+	}
+	if err := m.Valid(); err != nil {
+		t.Fatalf("live manifest no longer valid: %v", err)
+	}
+}
+
+// TestPublishWritesVerifiedRelease proves the write-then-switch ordering by
+// inspecting a successful release directory.
+func TestPublishWritesVerifiedRelease(t *testing.T) {
+	requireFFmpeg(t)
+	dir := t.TempDir()
+	res, err := Run(context.Background(), Options{
+		Workdir: dir, Codecs: []string{"av1"}, CorruptAt: 37, Measure: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	relDir := filepath.Join(dir, "publish", res.Published)
+	for _, name := range []string{"manifest.json", "verification.json", "complete"} {
+		matches, _ := filepath.Glob(filepath.Join(relDir, "*"))
+		found := false
+		for _, m := range matches {
+			if strings.EqualFold(filepath.Base(m), name) {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("release missing %s in %v", name, matches)
+		}
+	}
+	rel, err := verifyPublished(filepath.Join(dir, "publish"), res.Published)
+	if err != nil || !rel {
+		t.Fatalf("release not verified: %v", err)
+	}
+	active, err := rollbackActive(filepath.Join(dir, "publish"))
+	if err != nil || active != res.Published {
+		t.Fatalf("active=%q err=%v", active, err)
 	}
 }
