@@ -24,21 +24,21 @@ const (
 type Reason string
 
 const (
-	ReasonMalformedLine  Reason = "malformed_line"
-	ReasonBadChecksum    Reason = "bad_checksum"
-	ReasonDuplicate      Reason = "duplicate_packet"
-	ReasonGap            Reason = "sequence_gap"
-	ReasonWrap           Reason = "sequence_wrap"
-	ReasonSourceSwitch   Reason = "source_switch"
-	ReasonClockRewind    Reason = "clock_rewind"
-	ReasonInvalidTrack   Reason = "invalid_track"
-	ReasonInvalidSample  Reason = "invalid_sample"
-	ReasonOutOfRange     Reason = "out_of_range"
-	ReasonInvalidBox     Reason = "invalid_box"
-	ReasonIO             Reason = "io_failure"
-	ReasonCheckpoint     Reason = "checkpoint_failure"
-	ReasonInterrupted    Reason = "interrupted"
-	ReasonUnsupported    Reason = "unsupported"
+	ReasonMalformedLine Reason = "malformed_line"
+	ReasonBadChecksum   Reason = "bad_checksum"
+	ReasonDuplicate     Reason = "duplicate_packet"
+	ReasonGap           Reason = "sequence_gap"
+	ReasonWrap          Reason = "sequence_wrap"
+	ReasonSourceSwitch  Reason = "source_switch"
+	ReasonClockRewind   Reason = "clock_rewind"
+	ReasonInvalidTrack  Reason = "invalid_track"
+	ReasonInvalidSample Reason = "invalid_sample"
+	ReasonOutOfRange    Reason = "out_of_range"
+	ReasonInvalidBox    Reason = "invalid_box"
+	ReasonIO            Reason = "io_failure"
+	ReasonCheckpoint    Reason = "checkpoint_failure"
+	ReasonInterrupted   Reason = "interrupted"
+	ReasonUnsupported   Reason = "unsupported"
 )
 
 // Error is the structured error type carried across the pipeline.
@@ -82,10 +82,10 @@ func (e *Error) Unwrap() error { return e.Cause }
 type ExitCode int
 
 const (
-	ExitOK             ExitCode = 0
-	ExitCorruptInput   ExitCode = 2
-	ExitLocalFailure   ExitCode = 3
-	ExitInterrupted    ExitCode = 4
+	ExitOK           ExitCode = 0
+	ExitCorruptInput ExitCode = 2
+	ExitLocalFailure ExitCode = 3
+	ExitInterrupted  ExitCode = 4
 )
 
 // CodeOf maps an error reason to its process exit code. nil means success.
