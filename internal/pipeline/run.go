@@ -311,7 +311,11 @@ func Run(opts Options) (*Report, error) {
 	rep.LoudnessError = verdict.LoudnessErrorLU
 	rep.PeakOK = verdict.PeakOK
 	rep.VerdictPass = verdict.Pass
-	rep.Intervals = append(append([]audio.Interval{}, nr.After.Silence...), nr.After.Clipping...)
+	// Anomaly intervals describe the input material, so they come from the
+	// pre-normalization measurement: clipping/silence present in the source
+	// must remain visible even after the limiter/gain repairs the output.
+	// Thresholds below are evaluated against the normalized result.
+	rep.Intervals = append(append([]audio.Interval{}, nr.Before.Silence...), nr.Before.Clipping...)
 	sortIntervals(rep.Intervals)
 	rep.Stages = append(rep.Stages, StageReport{
 		Name: StageTransform, Status: StatusOK,

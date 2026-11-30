@@ -264,6 +264,35 @@ func TestSilenceIntervalReportedEndToEnd(t *testing.T) {
 	}
 }
 
+func TestClippingIntervalReportedEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	in := filepath.Join(dir, "clipping.webm")
+	if err := os.WriteFile(in, fixture.Generate(fixture.CaseClipping), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{
+		InputPath: in, OutputDir: filepath.Join(dir, "out"),
+		StatePath: filepath.Join(dir, "s.json"),
+	}
+	rep, err := Run(opts)
+	if err != nil {
+		t.Fatalf("clipping material still parses and converts: %v", err)
+	}
+	var sawClip bool
+	for _, iv := range rep.Intervals {
+		if iv.Kind == "clipping" && iv.EndNanos > iv.StartNanos && iv.Conclusion != "" {
+			sawClip = true
+		}
+	}
+	if !sawClip {
+		t.Fatalf("report must carry a bounded clipping interval: %+v", rep.Intervals)
+	}
+	// After limiting, the measured true peak must respect the -1 dBTP ceiling.
+	if rep.TruePeakDBTP > audio.MaxTruePeakDBTP {
+		t.Fatalf("limited peak %.2f exceeds %.1f dBTP", rep.TruePeakDBTP, audio.MaxTruePeakDBTP)
+	}
+}
+
 func TestUnsafePathRejected(t *testing.T) {
 	if merr := safePath("../escape.webm"); merr == nil || merr.Code != ebml.CodePathUnsafe {
 		t.Fatalf("traversal path: %v", merr)

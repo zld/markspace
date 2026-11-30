@@ -22,6 +22,14 @@ func Generate(name string) []byte {
 		s.MetaSeed = "meta-silence"
 		s.Silence = true
 		return Build(s)
+	case CaseClipping:
+		// Full-scale blocks: clipping intervals must be flagged and the
+		// true-peak limiter applied before validation.
+		s := DefaultSpec()
+		s.MaterialUID = "mat-clipping"
+		s.MetaSeed = "meta-clipping"
+		s.Clipping = true
+		return Build(s)
 	case CaseTruncatedVINT:
 		return truncatedVINT()
 	case CaseOutOfBounds:

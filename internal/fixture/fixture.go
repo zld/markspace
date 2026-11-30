@@ -21,13 +21,14 @@ const (
 	CaseContainerChange = "container-change"
 	CaseUnknownLength   = "unknown-length"
 	CaseSilence         = "silence"
+	CaseClipping        = "clipping"
 )
 
 // AllCases is the complete fixture set for "--case all".
 var AllCases = []string{
 	CaseValid, CaseTruncatedVINT, CaseOutOfBounds, CaseDuplicate,
 	CaseReplace, CaseMetadataChange, CaseContainerChange, CaseUnknownLength,
-	CaseSilence,
+	CaseSilence, CaseClipping,
 }
 
 // Builder assembles EBML elements incrementally.
@@ -119,6 +120,8 @@ type Spec struct {
 	UnknownSegment bool
 	// Silence makes every block carry digital-zero PCM instead of a tone.
 	Silence bool
+	// Clipping makes every block carry full-scale PCM at the 16-bit rail.
+	Clipping bool
 }
 
 // DefaultSpec returns the baseline valid material parameters.
@@ -172,6 +175,9 @@ func (b *Builder) clusters(s Spec) {
 			amp := int16(4000)
 			if s.Silence {
 				amp = 0
+			}
+			if s.Clipping {
+				amp = math.MaxInt16
 			}
 			for c := 0; c < int(s.Channels); c++ {
 				chans = append(chans, tonePCM(int(s.Rate), framesPerBlock,
