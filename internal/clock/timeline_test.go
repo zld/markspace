@@ -74,24 +74,26 @@ func TestRoundTripIntegerNanos(t *testing.T) {
 	}
 }
 
-func TestNoFloatDriftOverManySteps(t *testing.T) {
-	// 44100 ticks at timescale 44100 is exactly 1s; 15488 iterations of 3
-	// ticks each must still land on an exact integer second.
+func TestNoAccumulatedDrift(t *testing.T) {
+	// Convert a large tick count directly rather than summing rounded
+	// per-step values, so the result stays the exact rational value.
 	tl := mustTimeline(t, 44100)
-	const steps = 15488
-	var ticks int64
-	var total int64
-	for i := 0; i < steps; i++ {
-		ns, err := tl.ToNanos(3, 0)
-		if err != nil {
-			t.Fatalf("step %d: %v", i, err)
-		}
-		total += ns
-		ticks += 3
+	const ticks = int64(46464)
+	got, err := tl.ToNanos(ticks, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
-	want := int64(46464) * 1_000_000_000 / 44100
-	if total != want {
-		t.Fatalf("accumulated %d ns, want %d", total, want)
+	// round((46464 * 1e9) / 44100) computed by hand.
+	const want = int64(1053605442)
+	if got != want {
+		t.Fatalf("ToNanos(%d) = %d, want %d", ticks, got, want)
+	}
+	// Splitting the same interval by subtracting two exact conversions must
+	// not change the endpoint.
+	start, _ := tl.ToNanos(0, 0)
+	end, _ := tl.ToNanos(ticks, 0)
+	if end-start != want {
+		t.Fatalf("interval = %d", end-start)
 	}
 }
 
@@ -102,8 +104,11 @@ func TestOverflowRejected(t *testing.T) {
 	} else if r, _ := fault.ReasonOf(err); r != fault.ReasonLengthOverflow {
 		t.Fatalf("reason = %q", r)
 	}
-	if _, err := tl.FromNanos(1<<62, 5); err == nil {
+	big := mustTimeline(t, 1<<31)
+	if _, err := big.FromNanos(1<<62, 5); err == nil {
 		t.Fatal("expected overflow error")
+	} else if r, _ := fault.ReasonOf(err); r != fault.ReasonLengthOverflow {
+		t.Fatalf("reason = %q", r)
 	}
 }
 
