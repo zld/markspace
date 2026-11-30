@@ -306,6 +306,40 @@ func TestMetadataConflict(t *testing.T) {
 	}
 }
 
+func TestPresentButEmptyStssMeansNoKeyframes(t *testing.T) {
+	i := TableInput{
+		TrackID:      1,
+		Sizes:        SampleSizeTable{SampleCount: 2, FixedSize: 8},
+		Times:        []TimeEntry{{SampleCount: 2, SampleDelta: 10}},
+		ChunkMap:     []ChunkSampleEntry{{FirstChunk: 1, SamplesPerChunk: 1}},
+		ChunkOffsets: []uint64{8, 16},
+		FileSize:     64,
+		HasStss:      true,
+		SyncSamples:  nil,
+		Limits:       DefaultLimits(),
+	}
+	samples, _, err := BuildSamples(i)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range samples {
+		if s.Sync {
+			t.Fatalf("sample %d marked sync despite an empty stss table", s.Index)
+		}
+	}
+	// Without an stss table every sample is decodable.
+	i.HasStss = false
+	samples, _, err = BuildSamples(i)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range samples {
+		if !s.Sync {
+			t.Fatalf("sample %d not sync despite a missing stss table", s.Index)
+		}
+	}
+}
+
 func TestLimitsRejectLargeSampleCount(t *testing.T) {
 	spec := media.SampleSpec{Count: 4, Sizes: []int{4, 4, 4, 4}, Deltas: []int{1, 1, 1, 1}}
 	m, err := media.BuildAudio(media.AudioTrack{ID: 1, Timescale: 1000, ChannelCount: 2, SampleRate: 1000}, spec)

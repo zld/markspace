@@ -70,3 +70,30 @@ func TestSampleAtOffset(t *testing.T) {
 		t.Error("offset before first sample must fail")
 	}
 }
+
+func TestKeyframeForProgramSkipsUnmappedKeyframes(t *testing.T) {
+	idx := &Index{
+		TrackID: 1, Timescale: 1000,
+		Keyframes: []Keyframe{
+			{SampleIndex: 0, DTS: 0, HasProgram: false},
+			{SampleIndex: 4, DTS: 400, ProgramStart: clock.Rational{Num: 1400, Den: 1}, HasProgram: true},
+			{SampleIndex: 8, DTS: 800, ProgramStart: clock.Rational{Num: 1800, Den: 1}, HasProgram: true},
+		},
+	}
+	// A program time before every mapped keyframe must not return the
+	// unmapped keyframe 0 with its zero-value program start.
+	if _, err := idx.KeyframeForProgram(clock.Rational{Num: 1000, Den: 1}); err == nil {
+		t.Fatal("expected ErrNotFound, got an unmapped keyframe")
+	}
+	kf, err := idx.KeyframeForProgram(clock.Rational{Num: 1500, Den: 1})
+	if err != nil || kf.SampleIndex != 4 {
+		t.Fatalf("kf=%+v err=%v", kf, err)
+	}
+	// Break monotonicity: a later decode-order keyframe with an earlier
+	// program start must not be missed.
+	idx.Keyframes[2].ProgramStart = clock.Rational{Num: 1000, Den: 1}
+	kf, err = idx.KeyframeForProgram(clock.Rational{Num: 1500, Den: 1})
+	if err != nil || kf.SampleIndex != 4 {
+		t.Fatalf("non-monotone program start: kf=%+v err=%v", kf, err)
+	}
+}

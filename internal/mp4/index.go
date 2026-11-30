@@ -118,21 +118,33 @@ func (idx *Index) PrevKeyframe(dts int64) (Keyframe, error) {
 	return idx.Keyframes[n-1], nil
 }
 
-// KeyframeForProgram returns the nearest keyframe at or before the given
-// program time in movie ticks.
+// KeyframeForProgram returns the keyframe with the greatest program start at
+// or before the given program time in movie ticks.
+//
+// Program time is derived from composition time, which need not be monotone
+// in decode order (B-frames), and some keyframes may map outside the edit
+// list entirely. The search is therefore a linear scan over the keyframes
+// that do have a program mapping, picking the latest qualifying one; it
+// never returns a keyframe with no program mapping.
 func (idx *Index) KeyframeForProgram(program clock.Rational) (Keyframe, error) {
-	n := sort.Search(len(idx.Keyframes), func(i int) bool {
+	best := -1
+	for i := range idx.Keyframes {
 		kf := idx.Keyframes[i]
 		if !kf.HasProgram {
-			return false
+			continue
 		}
-		return kf.ProgramStart.Cmp(program) > 0
-	})
-	if n == 0 || !idx.Keyframes[0].HasProgram {
+		if kf.ProgramStart.Cmp(program) > 0 {
+			continue
+		}
+		if best < 0 || kf.ProgramStart.Cmp(idx.Keyframes[best].ProgramStart) > 0 {
+			best = i
+		}
+	}
+	if best < 0 {
 		return Keyframe{}, clock.Wrap(idx.TrackID, 0, clock.StageIndex, "keyframe_for_program",
 			fmt.Errorf("%w: no keyframe at or before program time %s", clock.ErrNotFound, program))
 	}
-	return idx.Keyframes[n-1], nil
+	return idx.Keyframes[best], nil
 }
 
 // SampleAtOffset locates the sample containing a byte offset.

@@ -64,13 +64,18 @@ type TableOffsets struct {
 
 // TableInput is the declarative content of a track's sample tables.
 type TableInput struct {
-	TrackID                uint32
-	Sizes                  SampleSizeTable
-	Times                  []TimeEntry
-	Compositions           []CompositionEntry
-	ChunkMap               []ChunkSampleEntry
-	ChunkOffsets           []uint64
-	SyncSamples            []uint32 // 1-based sample numbers; empty means all
+	TrackID      uint32
+	Sizes        SampleSizeTable
+	Times        []TimeEntry
+	Compositions []CompositionEntry
+	ChunkMap     []ChunkSampleEntry
+	ChunkOffsets []uint64
+	SyncSamples  []uint32 // 1-based sample numbers
+	// HasStss reports that a sync-sample table was present. Only then does
+	// SyncSamples speak for the track; an absent table means every sample
+	// is a random-access point, while a present but empty table means none
+	// is (a malformed file the index will then reject).
+	HasStss                bool
 	SampleDescriptionCount uint32
 	FileSize               int64
 	Limits                 Limits
@@ -315,8 +320,11 @@ func (in TableInput) expandComposition(count int) ([]int64, error) {
 }
 
 func (in TableInput) expandSync(count int) ([]bool, error) {
-	if len(in.SyncSamples) == 0 {
+	if !in.HasStss {
 		return nil, nil
+	}
+	if len(in.SyncSamples) == 0 {
+		return make([]bool, count), nil
 	}
 	set := make([]bool, count)
 	prev := uint32(0)

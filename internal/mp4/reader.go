@@ -491,6 +491,7 @@ func parseTrak(r io.ReadSeeker, trak *mp4.BoxInfo, movieTimescale uint32, fileSi
 	}
 	if stss != nil {
 		in.SyncSamples = stss.SampleNumber
+		in.HasStss = true
 	}
 	if stsd != nil {
 		in.SampleDescriptionCount = stsd.EntryCount
