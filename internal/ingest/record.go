@@ -42,6 +42,7 @@ var (
 // Record is one framed packet with its exact raw input position.
 type Record struct {
 	Offset    int64 // offset of the frame magic in the input stream
+	FrameLen  int64 // total bytes the frame occupies on the wire
 	IsRTCP    bool
 	Truncated bool
 	Declared  uint32 // length the sender intended; equals len(Payload) when not truncated
@@ -138,6 +139,7 @@ func (rd *Reader) Next() (*Record, error) {
 
 	return &Record{
 		Offset:    start,
+		FrameLen:  rd.offset - start,
 		IsRTCP:    flags&FlagRTCP != 0,
 		Truncated: flags&FlagTruncated != 0,
 		Declared:  declared,
