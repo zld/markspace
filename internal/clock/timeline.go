@@ -47,7 +47,7 @@ type MaxAlign struct {
 // Observe records one conversion remainder.
 func (m *MaxAlign) Observe(rem, scale uint64) {
 	e := AlignError{Rem: rem, Scale: scale}
-	if m.cur.Less(e) {
+	if m.cur.Scale == 0 || m.cur.Less(e) {
 		m.cur = e
 	}
 }
