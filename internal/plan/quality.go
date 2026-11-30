@@ -3,13 +3,17 @@ package plan
 import "math"
 
 // The quality model is deliberately simple and documented so every chosen
-// parameter is reviewable. It maps the requested quality floor to a CRF
-// knob and back:
+// parameter is reviewable. It is the linear map
 //
-//	quality 0.95 -> CRF 18 (h264/h265 "visually lossless-ish")
-//	quality 0.90 -> CRF 20
-//	quality 0.80 -> CRF 23
-//	quality 0.50 -> CRF 30
+//	CRF    = round(51 - 39*quality), clamped to [12, 51]
+//	quality = (51 - CRF) / 39
+//
+// which gives the reference points below:
+//
+//	quality 0.95 -> CRF 14
+//	quality 0.90 -> CRF 16
+//	quality 0.80 -> CRF 20
+//	quality 0.50 -> CRF 32
 //	quality 0.00 -> CRF 51
 //
 // The model is monotone decreasing in CRF, which lets the planner pick the
