@@ -1,11 +1,13 @@
 package media
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"mediad/fixture"
+	"mediad/index"
 )
 
 // buildVOD writes one representation and returns its path plus the built
@@ -128,5 +130,45 @@ func TestParseFileDetectsIllegalBoxSize(t *testing.T) {
 	}
 	if issues[0].Loc.Offset != 0 || issues[0].Loc.Path != bad {
 		t.Fatalf("issue must point at offset 0 of %s: %v", bad, issues[0])
+	}
+}
+
+// TestInPlaceEmsgEditOnlyChangesMetadata pins the fingerprint split: editing
+// an emsg message byte in place must not disturb the container digest, so a
+// metadata-only change expires only the metadata cache instead of forcing a
+// full reparse.
+func TestInPlaceEmsgEditOnlyChangesMetadata(t *testing.T) {
+	dir := t.TempDir()
+	evs := []fixture.EmsgEvent{{Timescale: 1000, Start: 500, Duration: 100, Scheme: "urn:x", Value: "1", Message: []byte("AAAA")}}
+	b := fixture.BuildRepresentation(fixture.TrackSpec{Handler: "vide", TrackID: 1, Timescale: 90000, FrameDur: 3000, Frames: 8, FragFrames: 1, KeyEvery: 1, Title: "v"}, fixture.NewRNG(1))
+	data := fixture.AppendEmsgs(b.Data, evs)
+	path, err := fixture.WriteFile(dir, "a.mp4", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := index.FingerprintFile(path, Scanner{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := bytes.LastIndex(data, []byte("AAAA"))
+	if i < 0 {
+		t.Fatal("message not found")
+	}
+	data[i] = 'B'
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	after, err := index.FingerprintFile(path, Scanner{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Container != after.Container {
+		t.Fatal("in-place message edit must not change the container digest")
+	}
+	if before.Metadata == after.Metadata {
+		t.Fatal("in-place message edit must change the metadata digest")
+	}
+	if before.Content == after.Content {
+		t.Fatal("content digest must detect the edit")
 	}
 }

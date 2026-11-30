@@ -15,6 +15,10 @@ func jsonMarshal(v any) ([]byte, error) { return json.Marshal(v) }
 // extractEvents turns parsed metadata into timeline events anchored on the
 // event's own timebase. Every source location is preserved; duplicate
 // carriage is collapsed with a warning naming both offsets.
+// maxSEIScanSamples bounds how many keyframe samples per track are scanned for
+// SEI user data during event extraction.
+const maxSEIScanSamples = 64
+
 func extractEvents(p *media.Presentation, issues *timeline.Issues) ([]timeline.Event, bool, timeline.Issues) {
 	var out []timeline.Event
 	var local timeline.Issues
@@ -77,7 +81,11 @@ func extractEvents(p *media.Presentation, issues *timeline.Issues) ([]timeline.E
 		out = append(out, ev)
 	}
 
-	// SEI payloads live inside video samples; scan them for user data.
+	// SEI payloads live inside video samples; scan them for user data. Only
+	// keyframe samples carry SEI in this material, and scanning every sample
+	// would dominate runtime for long inputs, so at most
+	// maxSEIScanSamples key samples per track are inspected. This is an
+	// event-extraction limit only: fragment and index data are complete.
 	for _, tr := range p.Tracks {
 		if tr.Handler != "vide" {
 			continue
@@ -88,7 +96,7 @@ func extractEvents(p *media.Presentation, issues *timeline.Issues) ([]timeline.E
 				if !s.Sync {
 					continue
 				}
-				if n >= 64 {
+				if n >= maxSEIScanSamples {
 					break
 				}
 				sample, ok := p.SampleBytes(s)
