@@ -199,6 +199,11 @@ func (e *BlockError) Error() string {
 	return fmt.Sprintf("%s at offset %d: %s", e.Code, e.Offset, e.Message)
 }
 
+func sha256Hex(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
 func atomicWrite(path string, raw []byte) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".atomic-*.tmp")
