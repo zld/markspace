@@ -8,6 +8,7 @@ package task
 
 import (
 	"database/sql"
+	"strings"
 	"fmt"
 
 	_ "modernc.org/sqlite"
@@ -104,6 +105,14 @@ func (s *StateStore) migrate() error {
 	)`
 	if _, err := s.db.Exec(q2); err != nil {
 		return errorsx.Wrap(errorsx.CatStorage, "", -1, err)
+	}
+	// Idempotent column addition for databases created before result_json
+	// existed; "duplicate column" means the migration already ran.
+	if _, err := s.db.Exec(
+		`ALTER TABLE stage_checkpoints ADD COLUMN result_json TEXT NOT NULL DEFAULT ''`); err != nil {
+		if !strings.Contains(err.Error(), "duplicate column") {
+			return errorsx.Wrap(errorsx.CatStorage, "", -1, err)
+		}
 	}
 	return nil
 }

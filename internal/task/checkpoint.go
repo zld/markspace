@@ -17,6 +17,7 @@ type Checkpoint struct {
 	StageStatus string // "complete" or "reused"
 	ResultSHA   string
 	Reason      string // recompute reason, empty on first run/reuse
+	ResultJSON  string // optional full stage output for deterministic reload
 }
 
 // CheckpointStore extends StateStore with stage checkpoints and atomic
@@ -74,14 +75,15 @@ func (c *CheckpointStore) SaveCheckpoint(cp Checkpoint) error {
 	}
 	defer tx.Rollback()
 	if _, err := tx.Exec(
-		`INSERT INTO stage_checkpoints(task_key, stage, stage_status, result_sha, reason)
-		 VALUES(?,?,?,?,?)
+		`INSERT INTO stage_checkpoints(task_key, stage, stage_status, result_sha, reason, result_json)
+		 VALUES(?,?,?,?,?,?)
 		 ON CONFLICT(task_key, stage) DO UPDATE SET
 			stage_status=excluded.stage_status,
 			result_sha=excluded.result_sha,
 			reason=excluded.reason,
+			result_json=excluded.result_json,
 			updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
-		cp.TaskKey, cp.Stage, cp.StageStatus, cp.ResultSHA, cp.Reason); err != nil {
+		cp.TaskKey, cp.Stage, cp.StageStatus, cp.ResultSHA, cp.Reason, cp.ResultJSON); err != nil {
 		return errorsx.Wrap(errorsx.CatStorage, cp.TaskKey, -1, err)
 	}
 	if _, err := tx.Exec(
@@ -102,10 +104,10 @@ func (c *CheckpointStore) SaveCheckpoint(cp Checkpoint) error {
 func (c *CheckpointStore) GetCheckpoint(taskKey, stage string) (Checkpoint, bool, error) {
 	var cp Checkpoint
 	err := c.db.QueryRow(
-		`SELECT task_key, stage, stage_status, result_sha, reason
+		`SELECT task_key, stage, stage_status, result_sha, reason, result_json
 		 FROM stage_checkpoints WHERE task_key=? AND stage=?`,
 		taskKey, stage).Scan(&cp.TaskKey, &cp.Stage, &cp.StageStatus,
-		&cp.ResultSHA, &cp.Reason)
+		&cp.ResultSHA, &cp.Reason, &cp.ResultJSON)
 	if err == sql.ErrNoRows {
 		return Checkpoint{}, false, nil
 	}
