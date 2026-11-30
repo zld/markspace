@@ -108,7 +108,10 @@ func rawTicks(s sample, plan model.Plan, f fault) uint32 {
 	if f.wrapAtSample >= 0 {
 		// Place the wrap exactly at the fault sample: sample wrapAtSample-1 is
 		// just below 2^32 and sample wrapAtSample reads zero after rollover.
-		base = (uint64(1) << 32) - uint64(f.wrapAtSample)*uint64(s.durationTS)
+		span := uint64(f.wrapAtSample) * uint64(s.durationTS)
+		if span <= 1<<32 {
+			base = (uint64(1) << 32) - span
+		}
 	}
 	return uint32((base + uint64(s.index)*uint64(s.durationTS)) & 0xffffffff)
 }
