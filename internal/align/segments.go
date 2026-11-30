@@ -102,33 +102,35 @@ func BuildPlan(rends []Rendition, rangeStart, rangeEnd int64, lim Limits) (*Plan
 	if rangeEnd <= rangeStart {
 		return nil, mserr.New(mserr.InvalidRange, "align.plan", "range end %d not after start %d", rangeEnd, rangeStart)
 	}
-	// Intersect keyframe sets exactly.
+	// Every segment boundary must be a keyframe shared by all renditions.
+	// Restrict the shared set to the requested range (inclusive on both
+	// ends) and cut between consecutive shared keyframes.
 	shared := intersectKeyframes(rends)
-	// Keep only cuts strictly inside the range; the range bounds are cuts.
-	var cuts []int64
+	bounds := make([]int64, 0, len(shared))
 	for _, k := range shared {
-		if k > rangeStart && k < rangeEnd {
-			cuts = append(cuts, k)
+		if k >= rangeStart && k <= rangeEnd {
+			bounds = append(bounds, k)
 		}
 	}
-	if len(cuts) == 0 {
+	if len(bounds) < 2 {
 		return nil, mserr.New(mserr.NoCommonKeyframe, "align.plan",
-			"renditions %s share no keyframe inside [%d,%d)", namesOf(rends), rangeStart, rangeEnd).
+			"renditions %s share fewer than two keyframes inside [%d,%d]", namesOf(rends), rangeStart, rangeEnd).
 			WithRange(rangeStart, rangeEnd)
 	}
-	if lim.MaxSegments > 0 && len(cuts)+1 > lim.MaxSegments {
-		return nil, mserr.New(mserr.OutOfBounds, "align.plan", "segment count %d exceeds limit %d", len(cuts)+1, lim.MaxSegments)
+	if lim.MaxSegments > 0 && len(bounds)-1 > lim.MaxSegments {
+		return nil, mserr.New(mserr.OutOfBounds, "align.plan", "segment count %d exceeds limit %d", len(bounds)-1, lim.MaxSegments)
 	}
-	bounds := append([]int64{rangeStart}, cuts...)
-	bounds = append(bounds, rangeEnd)
 	segs := make([]Segment, 0, len(bounds)-1)
 	for i := 0; i+1 < len(bounds); i++ {
+		if bounds[i+1] <= bounds[i] {
+			continue
+		}
 		segs = append(segs, Segment{
-			Number: i + 1, Start: bounds[i], End: bounds[i+1],
+			Number: len(segs) + 1, Start: bounds[i], End: bounds[i+1],
 			Duration: bounds[i+1] - bounds[i],
 		})
 	}
-	return &Plan{Segments: segs, Start: rangeStart, End: rangeEnd}, nil
+	return &Plan{Segments: segs, Start: bounds[0], End: bounds[len(bounds)-1]}, nil
 }
 
 // SharedKeyframes returns the sorted keyframe times common to every

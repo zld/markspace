@@ -179,22 +179,26 @@ func makeTrack(name string, keys []int64, shift int64) *mp4.Track {
 	return tr
 }
 
-func TestBuildPlanEndpointOnlyRangeFails(t *testing.T) {
-	// Both renditions share cuts at 0 and 90000. A requested range of exactly
-	// [0,90000) has no interior cut, so the aligner must fail rather than
-	// emit one trivial segment; a wider range is fine.
+func TestBuildPlanEndpointOnlyRange(t *testing.T) {
+	// Both renditions share keyframes at 0 and 90000. A range of exactly
+	// [0,90000] is bounded by shared keyframes, so it yields one valid
+	// segment. A range with only one shared keyframe inside must fail.
 	r := []Rendition{
-		{Name: "a", Keyframes: []int64{0, 90000}, Start: 0, End: 180000},
-		{Name: "b", Keyframes: []int64{0, 90000}, Start: 0, End: 180000},
+		{Name: "a", Keyframes: []int64{0, 90000, 180000}, Start: 0, End: 270000},
+		{Name: "b", Keyframes: []int64{0, 90000, 180000}, Start: 0, End: 270000},
 	}
-	if _, err := BuildPlan(r, 0, 90000, DefaultLimits()); !mserr.HasCode(err, mserr.NoCommonKeyframe) {
-		t.Fatalf("expected NoCommonKeyframe, got %v", err)
-	}
-	plan, err := BuildPlan(r, 0, 180000, DefaultLimits())
+	plan, err := BuildPlan(r, 0, 90000, DefaultLimits())
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("range bounded by shared keyframes: %v", err)
 	}
-	if len(plan.Segments) != 2 {
-		t.Fatalf("segments=%d want 2", len(plan.Segments))
+	if len(plan.Segments) != 1 || plan.Segments[0].Start != 0 || plan.Segments[0].End != 90000 {
+		t.Fatalf("plan=%+v", plan)
+	}
+	// A range containing only the single keyframe at 90000 cannot be cut.
+	if _, err := BuildPlan(r, 90000, 90000, DefaultLimits()); !mserr.HasCode(err, mserr.InvalidRange) {
+		t.Fatalf("expected InvalidRange for empty range, got %v", err)
+	}
+	if _, err := BuildPlan(r, 90001, 179999, DefaultLimits()); !mserr.HasCode(err, mserr.NoCommonKeyframe) {
+		t.Fatalf("expected NoCommonKeyframe for keyframe-less range, got %v", err)
 	}
 }
