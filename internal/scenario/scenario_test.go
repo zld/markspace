@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"mediasync/internal/clock"
@@ -406,5 +407,28 @@ func TestResumeRecomputesPollutedCache(t *testing.T) {
 	}
 	if second.DuplicateSegments != 0 {
 		t.Fatalf("duplicate segments=%d", second.DuplicateSegments)
+	}
+}
+
+func TestResumeRejectsChangedPlan(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Demo(Options{Seed: 7, OutDir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	// Tamper the recorded plan digest so the resumed plan no longer matches.
+	p := filepath.Join(dir, "align", "checkpoint.json")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.Replace(string(b), `"plan_digest": "`, `"plan_digest": "deadbeef`, 1)
+	if s == string(b) {
+		t.Fatalf("checkpoint has no plan_digest field to tamper")
+	}
+	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResumeDemo(Options{Seed: 7, OutDir: dir}); !mserr.HasCode(err, mserr.CheckpointInvalid) {
+		t.Fatalf("expected CheckpointInvalid, got %v", err)
 	}
 }
