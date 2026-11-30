@@ -58,13 +58,12 @@ func validateStage(ctx *Context) ([]byte, error) {
 		mediaTracks = append(mediaTracks, t)
 	}
 	trep := &timeline.Report{Jumps: to.Jumps, Unverifiable: to.Unverifiable}
+	for _, r := range to.Repairs {
+		trep.Repairs = append(trep.Repairs, timeline.Repair{TrackID: r.TrackID, Kind: r.Kind})
+	}
 	rep, err := verify.Verify(po.Manifest, mediaTracks, trep)
 	if err != nil {
 		return nil, err
-	}
-	// Repair records for the report.
-	for _, r := range to.Repairs {
-		trep.Repairs = append(trep.Repairs, timeline.Repair{TrackID: r.TrackID, Kind: r.Kind})
 	}
 	out, err := json.Marshal(rep)
 	if err != nil {

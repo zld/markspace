@@ -41,8 +41,8 @@ func TestAdvanceOrder(t *testing.T) {
 func buildValidDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	seg0 := fixture.MarshalTS([]fixture.TSSample{{90000, 90000}, {93600, 93600}, {97200, 97200}})
-	seg1 := fixture.MarshalTS([]fixture.TSSample{{100800, 100800}, {104400, 104400}, {108000, 108000}})
+	seg0 := fixture.MarshalTS([]fixture.TSSample{{PTS: 90000, DTS: 90000}, {PTS: 93600, DTS: 93600}, {PTS: 97200, DTS: 97200}})
+	seg1 := fixture.MarshalTS([]fixture.TSSample{{PTS: 100800, DTS: 100800}, {PTS: 104400, DTS: 104400}, {PTS: 108000, DTS: 108000}})
 	writeFile(t, dir, "seg0.ts", seg0)
 	writeFile(t, dir, "seg1.ts", seg1)
 	writeFile(t, dir, "index.m3u8", []byte("#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:0.12,\nseg0.ts\n#EXTINF:0.12,\nseg1.ts\n"))
@@ -228,7 +228,7 @@ func TestRunnerCorruptCheckpoint(t *testing.T) {
 
 func TestRunnerTruncatedFails(t *testing.T) {
 	dir := t.TempDir()
-	good := fixture.MarshalTS([]fixture.TSSample{{90000, 90000}})
+	good := fixture.MarshalTS([]fixture.TSSample{{PTS: 90000, DTS: 90000}})
 	writeFile(t, dir, "seg0.ts", good[:len(good)-37]) // truncated
 	writeFile(t, dir, "index.m3u8", []byte("#EXTM3U\n#EXTINF:0.04,\nseg0.ts\n"))
 	r := newRunner(t, filepath.Join(dir, "state"))
