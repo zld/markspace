@@ -31,6 +31,10 @@ type BoundaryCheck struct {
 	DeltaNs        int64
 	DeltaTicks     int64
 	WithinTol      bool
+	EndDeclaredNs  int64
+	EndActualNs    int64
+	EndDeltaNs     int64
+	EndWithinTol   bool
 	KeyframeHit    bool
 }
 
@@ -40,6 +44,7 @@ type Report struct {
 	Findings        []core.Finding
 	Segments        int
 	BoundaryMatches int
+	EndMismatches   int
 	KeyframeMatches int
 	KeyframeTotal   int
 }
@@ -143,6 +148,34 @@ func Compare(m *Manifest, media *fmp4.Segment, tol Tolerance) (Report, error) {
 					core.CodeBoundaryDeviation, core.PhaseManifest, core.SeverityError,
 					"representation %q segment %d declared %d ns, fragment base %d ns, delta %d ns",
 					r.ID, i, declaredNs, actualNs, delta).WithTrack(r.Track))
+			}
+			// End boundary: the declared segment end must match the media
+			// time the fragment's samples actually cover.
+			declaredEndNs, err := clock.ToNanos(segDecl.EndTicks())
+			if err != nil {
+				return rep, err
+			}
+			actualDur := fr.TrackDuration[mt.ID]
+			actualEndNs, err := clock.ToNanosUnsigned(base + actualDur)
+			if err != nil {
+				return rep, err
+			}
+			endDelta := declaredEndNs - actualEndNs
+			endWithin := absTicks(endDelta, clock) <= tol.Ticks
+			if tol.Nanos > 0 && abs64(endDelta) <= tol.Nanos {
+				endWithin = true
+			}
+			check.EndDeclaredNs = declaredEndNs
+			check.EndActualNs = actualEndNs
+			check.EndDeltaNs = endDelta
+			check.EndWithinTol = endWithin
+			if !endWithin {
+				rep.EndMismatches++
+				rep.BoundaryMatches--
+				rep.Findings = append(rep.Findings, core.NewFinding(
+					core.CodeBoundaryDeviation, core.PhaseManifest, core.SeverityError,
+					"representation %q segment %d declared end %d ns, fragment media end %d ns, delta %d ns",
+					r.ID, i, declaredEndNs, actualEndNs, endDelta).WithTrack(r.Track))
 			}
 			if segDecl.Keyframe {
 				rep.KeyframeTotal++

@@ -176,3 +176,49 @@ func TestCompareBoundaryEquality(t *testing.T) {
 		t.Fatalf("rate = %v, findings %v", rep.BoundaryMatchRate(), rep.Findings)
 	}
 }
+
+func TestCompareDetectsEndBoundaryDeviation(t *testing.T) {
+	mm, seg := parseDefault(t)
+	// Keep the start but declare a shorter duration: the segment's end no
+	// longer matches the fragment's real media end.
+	for i := range mm.Representations {
+		if mm.Representations[i].Track == "v1" {
+			mm.Representations[i].Segments[1].DurationTicks -= 3000
+		}
+	}
+	rep, err := manifest.Compare(mm, seg, manifest.DefaultTolerance())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.EndMismatches == 0 {
+		t.Fatalf("expected an end mismatch, findings: %v", rep.Findings)
+	}
+	var seen bool
+	for _, c := range rep.Checks {
+		if c.Track == "v1" && c.Segment == 1 && !c.EndWithinTol {
+			seen = true
+		}
+	}
+	if !seen {
+		t.Fatal("check did not record the end mismatch")
+	}
+}
+
+func TestCompareGoodCaseEndBoundariesExact(t *testing.T) {
+	mm, seg := parseDefault(t)
+	rep, err := manifest.Compare(mm, seg, manifest.DefaultTolerance())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.EndMismatches != 0 {
+		t.Fatalf("good case end mismatches = %d", rep.EndMismatches)
+	}
+	for _, c := range rep.Checks {
+		if !c.EndWithinTol {
+			t.Fatalf("end not within tolerance: %+v", c)
+		}
+		if c.EndActualNs-c.EndDeclaredNs != 0 {
+			t.Fatalf("end delta = %d", c.EndActualNs-c.EndDeclaredNs)
+		}
+	}
+}

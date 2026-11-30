@@ -107,6 +107,7 @@ func demoGood(dir string, out io.Writer, window int) error {
 	fmt.Fprintf(out, "roundtrip_rate=%.0f%%\n", rt*100)
 	fmt.Fprintf(out, "keyframe_hit_rate=%.0f%%\n", report.KeyframeHitRate()*100)
 	fmt.Fprintf(out, "boundary_match_rate=%.0f%%\n", report.BoundaryMatchRate()*100)
+	fmt.Fprintf(out, "end_boundary_mismatches=%d\n", report.EndMismatches)
 	fmt.Fprintf(out, "segments=%d keyframes=%d/%d\n", report.Segments, report.KeyframeMatches, report.KeyframeTotal)
 	fmt.Fprintf(out, "stream_records=%d rtp=%d rtcp=%d duplicates=%d gaps=%d\n",
 		an.Records, an.RTP, an.RTCP, an.Duplicate, an.Gaps)
