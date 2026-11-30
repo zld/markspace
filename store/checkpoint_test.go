@@ -90,3 +90,30 @@ func TestCheckpointAndFailureRecovery(t *testing.T) {
 		t.Fatal("failure record should clear after recovery")
 	}
 }
+
+func TestResetForRerunClearsStageButKeepsJob(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := New(dir)
+	st, _ := s.Init("job4")
+	_ = s.Transition(st, StageIndexed, "")
+	_ = s.Transition(st, StageRunning, "")
+	_ = s.AddCheckpoint(st, Checkpoint{SegmentIndex: 0, EventIndex: 8, UnifiedNS: 1000})
+
+	reset, err := s.ResetForRerun("job4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reset.Stage != StageNew || len(reset.Checkpoints) != 0 || len(reset.History) != 1 {
+		t.Fatalf("rerun state not reset: %+v", reset)
+	}
+	// The same job id is still loadable after reset (no "already exists").
+	again, err := s.LoadOrInit("job4")
+	if err != nil || again.Stage != StageNew {
+		t.Fatalf("resumable reload failed: %+v err=%v", again, err)
+	}
+	// A brand-new job still initializes normally.
+	fresh, err := s.LoadOrInit("job5")
+	if err != nil || fresh.Stage != StageNew {
+		t.Fatalf("fresh init failed: %v", err)
+	}
+}

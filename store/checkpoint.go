@@ -65,9 +65,9 @@ type FailureRecord struct {
 
 // Transition is one entry in the stage audit trail.
 type Transition struct {
-	From  Stage  `json:"from"`
-	To    Stage  `json:"to"`
-	Note  string `json:"note,omitempty"`
+	From Stage  `json:"from"`
+	To   Stage  `json:"to"`
+	Note string `json:"note,omitempty"`
 }
 
 // Store owns one job state file on disk.
@@ -93,6 +93,23 @@ func (s *Store) Init(jobID string) (*State, error) {
 	if _, err := os.Stat(p); err == nil {
 		return nil, model.NewError(model.CatCheckpoint, p, "job already exists")
 	}
+	st := &State{JobID: jobID, Stage: StageNew, History: []Transition{{From: "", To: StageNew}}}
+	return st, s.Save(st)
+}
+
+// LoadOrInit returns the existing job state (supporting interrupted reruns and
+// deterministic resume) or creates a fresh NEW state when none exists yet.
+func (s *Store) LoadOrInit(jobID string) (*State, error) {
+	if st, err := s.Load(jobID); err == nil {
+		return st, nil
+	}
+	return s.Init(jobID)
+}
+
+// ResetForRerun returns a fresh NEW state for an existing job, clearing stage
+// history, checkpoints and failure position so the run recomputes from
+// scratch. Cross-run content memory (the separate dedup record) is untouched.
+func (s *Store) ResetForRerun(jobID string) (*State, error) {
 	st := &State{JobID: jobID, Stage: StageNew, History: []Transition{{From: "", To: StageNew}}}
 	return st, s.Save(st)
 }
@@ -140,10 +157,25 @@ func (s *Store) Transition(st *State, to Stage, note string) error {
 		fmt.Sprintf("illegal stage transition %s -> %s", st.Stage, to))
 }
 
-// AddCheckpoint persists a segment-boundary recovery position in time order.
+// AddCheckpoint persists a segment-boundary recovery position. One checkpoint
+// per segment is retained (the latest wins) and the list stays ordered by
+// segment index, which is the order in which replay must walk backwards.
 func (s *Store) AddCheckpoint(st *State, cp Checkpoint) error {
-	st.Checkpoints = append(st.Checkpoints, cp)
+	replaced := false
+	for i := range st.Checkpoints {
+		if st.Checkpoints[i].SegmentIndex == cp.SegmentIndex {
+			st.Checkpoints[i] = cp
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		st.Checkpoints = append(st.Checkpoints, cp)
+	}
 	sort.Slice(st.Checkpoints, func(i, j int) bool {
+		if st.Checkpoints[i].SegmentIndex != st.Checkpoints[j].SegmentIndex {
+			return st.Checkpoints[i].SegmentIndex < st.Checkpoints[j].SegmentIndex
+		}
 		return st.Checkpoints[i].UnifiedNS < st.Checkpoints[j].UnifiedNS
 	})
 	return s.Save(st)
