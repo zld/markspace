@@ -131,6 +131,11 @@ func BuildPlan(rends []Rendition, rangeStart, rangeEnd int64, lim Limits) (*Plan
 	return &Plan{Segments: segs, Start: rangeStart, End: rangeEnd}, nil
 }
 
+// SharedKeyframes returns the sorted keyframe times common to every
+// rendition. It is exported so callers can choose a range end that is itself
+// a shared cut.
+func SharedKeyframes(rends []Rendition) []int64 { return intersectKeyframes(rends) }
+
 // intersectKeyframes returns the sorted keyframe times common to every
 // rendition.
 func intersectKeyframes(rends []Rendition) []int64 {

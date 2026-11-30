@@ -18,6 +18,9 @@ type TrackSpec struct {
 	Frames int
 	// KeyEvery is the sync-sample interval in frames (1 means every frame).
 	KeyEvery int
+	// KeyOffset shifts the sync-sample phase, letting fixtures build two
+	// renditions whose keyframes never coincide.
+	KeyOffset int
 	// Width and Height are only written for video.
 	Width  uint16
 	Height uint16
@@ -69,7 +72,7 @@ func (s TrackSpec) handler() []byte {
 
 // keyframe reports whether frame i is a sync sample.
 func (s TrackSpec) keyframe(i int) bool {
-	return i%s.KeyEvery == 0
+	return (i+s.KeyOffset)%s.KeyEvery == 0
 }
 
 // vfrDurations returns per-frame durations. A zero-length result means CFR.
