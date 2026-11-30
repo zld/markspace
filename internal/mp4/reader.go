@@ -345,6 +345,7 @@ func parseTrak(r io.ReadSeeker, trak *mp4.BoxInfo, movieTimescale uint32, fileSi
 		{mp4.BoxTypeMdia(), mp4.BoxTypeMdhd()},
 		{mp4.BoxTypeMdia(), mp4.BoxTypeHdlr()},
 		{mp4.BoxTypeEdts(), mp4.BoxTypeElst()},
+		{mp4.BoxTypeMdia(), mp4.BoxTypeMinf(), mp4.BoxTypeStbl(), mp4.BoxTypeStsd()},
 		{mp4.BoxTypeMdia(), mp4.BoxTypeMinf(), mp4.BoxTypeStbl(), mp4.BoxTypeStsd(), mp4.BoxTypeAny()},
 		{mp4.BoxTypeMdia(), mp4.BoxTypeMinf(), mp4.BoxTypeStbl(), mp4.BoxTypeStsd(), mp4.BoxTypeAny(), mp4.BoxTypeColr()},
 		{mp4.BoxTypeMdia(), mp4.BoxTypeMinf(), mp4.BoxTypeStbl(), mp4.BoxTypeStts()},

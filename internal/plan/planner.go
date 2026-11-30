@@ -133,10 +133,13 @@ func Plan(m *manifest.Manifest, parsed map[string]*mp4.File, metrics Metrics) (*
 		}
 	}
 
-	cfg.Constraints = append(cfg.Constraints, collectTrackConstraints(cfg.Tracks)...)
+	// Track rationale is flattened only after refinement, so the reported
+	// bounds match the decisions actually made.
 	if err := fitConstraints(cfg, m); err != nil {
+		cfg.Constraints = append(cfg.Constraints, collectTrackConstraints(cfg.Tracks)...)
 		return cfg, err
 	}
+	cfg.Constraints = append(cfg.Constraints, collectTrackConstraints(cfg.Tracks)...)
 	return cfg, nil
 }
 
