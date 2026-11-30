@@ -935,15 +935,13 @@ func (c CodecResult) FormatCodec() string {
 		if c.Offscreen.PeakPresent {
 			lines = append(lines, fmt.Sprintf("[%v] loudness peak=%.1f dBFS", c.Codec, c.Offscreen.PeakDBFS))
 		}
-		shown := len(c.Offscreen.Framehashes)
-		if shown > 2 {
-			shown = 2
+		for i, h := range c.Offscreen.Framehashes {
+			lines = append(lines, fmt.Sprintf("[%v] frame[%d] sha256=%s", c.Codec, i, h))
 		}
-		for i := 0; i < shown; i++ {
-			lines = append(lines, fmt.Sprintf("[%v] frame[%d] sha256=%s", c.Codec, i, c.Offscreen.Framehashes[i]))
-		}
-		lines = append(lines, fmt.Sprintf("[%v] frame-count=%d frame-hashes-sha256=64-hex",
-			c.Codec, len(c.Offscreen.Framehashes)))
+		lines = append(lines, fmt.Sprintf(
+			"[%v] frame-count=%d frame-hashes-sha256=64-hex decode-align-error=%d microticks (%.6f tick)",
+			c.Codec, len(c.Offscreen.Framehashes), c.Offscreen.MaxAlignErr,
+			float64(c.Offscreen.MaxAlignErr)/float64(clock.MicroTicksPerTick)))
 	}
 	return strings.Join(lines, "\n")
 }
