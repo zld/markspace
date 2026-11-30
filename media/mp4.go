@@ -64,6 +64,17 @@ type Presentation struct {
 	Regions indexRegions `json:"-"`
 	// ParseDigest identifies the structure (tracks, fragments) for fingerprints.
 	ParseDigest string `json:"parse_digest"`
+	// image is the whole file, retained so sample bytes can be sliced
+	// without re-reading. It is never serialised.
+	image []byte
+}
+
+// SampleBytes returns the coded bytes of one sample.
+func (p *Presentation) SampleBytes(s Sample) ([]byte, bool) {
+	if s.Offset < 0 || s.Offset+int64(s.Size) > int64(len(p.image)) {
+		return nil, false
+	}
+	return p.image[s.Offset : s.Offset+int64(s.Size)], true
 }
 
 type indexRegions struct {
@@ -169,7 +180,7 @@ func ParseFile(path string) (*Presentation, timeline.Issues, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	p := &Presentation{Path: path}
+	p := &Presentation{Path: path, image: data}
 	var issues timeline.Issues
 	top := splitBoxes(data, 0, path, &issues)
 

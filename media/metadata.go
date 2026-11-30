@@ -305,6 +305,14 @@ func ParseSEI(sample []byte, base int64, path string, track string, issues *time
 		body := trimEmulation(nal[1:])
 		p := 0
 		for p < len(body) {
+			// rbsp_trailing_bits: a stop bit followed by zero padding. A
+			// lone 0x80 (or 0x00 padding) is not an SEI message.
+			if body[p] == 0x80 && allZero(body[p+1:]) {
+				break
+			}
+			if body[p] == 0x00 && allZero(body[p:]) {
+				break
+			}
 			pt, n1, ok := seiField(body[p:])
 			if !ok {
 				break
@@ -328,6 +336,15 @@ func ParseSEI(sample []byte, base int64, path string, track string, issues *time
 		}
 	}
 	return out
+}
+
+func allZero(b []byte) bool {
+	for _, c := range b {
+		if c != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // seiField decodes one payloadType/payloadSize header field (0xff chains).

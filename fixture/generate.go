@@ -74,9 +74,10 @@ func BuildRepresentation(spec TrackSpec, rng *RNG) Built {
 			keyEvery = 1
 		}
 		sync := frag%keyEvery == 0
-		payload := synthSamples(spec, start, n, sync, rng)
+		frames := synthFrames(spec, start, n, sync, rng)
+		payload := concat(frames...)
 		base := uint64(start) * uint64(spec.FrameDur)
-		moof := buildMoof(spec, seq, base, n, sync, payload)
+		moof := buildMoof(spec, seq, base, n, sync, frames)
 		patchDataOffset(moof, int32(len(moof)+8)) // mdat follows with an 8-byte header
 		built.Fragments = append(built.Fragments, FragmentMeta{
 			MoofOff: int64(b.Len()), Base: base, Frames: n, Sync: sync, Payload: payload,
@@ -203,12 +204,15 @@ func buildStsd(handler string) []byte {
 	return fullBox("stsd", 0, 0, concat(u32(1), entry))
 }
 
-// synthSamples produces 4-byte length-prefixed NAL units for n frames. Key
-// fragments begin with an IDR slice preceded by a user-data-unregistered SEI
-// carrying the fragment base time, so SEI extraction has real input.
-func synthSamples(spec TrackSpec, start, n int, sync bool, rng *RNG) []byte {
-	var out []byte
+// synthFrames produces one sample per frame as 4-byte length-prefixed NAL
+// units. Key fragments begin with an IDR slice preceded by a
+// user-data-unregistered SEI carrying the fragment base time, so SEI
+// extraction has real input. Per-frame slices are returned so trun sizes are
+// exact rather than evenly split.
+func synthFrames(spec TrackSpec, start, n int, sync bool, rng *RNG) [][]byte {
+	frames := make([][]byte, 0, n)
 	for i := 0; i < n; i++ {
+		var out []byte
 		if sync && i == 0 && spec.Handler == "vide" {
 			sei := seiNAL(uint64(start) * uint64(spec.FrameDur))
 			out = append(out, u32(uint32(len(sei)))...)
@@ -223,18 +227,19 @@ func synthSamples(spec TrackSpec, start, n int, sync bool, rng *RNG) []byte {
 			// NAL-like unit so parsing is uniform.
 			out = append(out, u32(uint32(len(cueText(start+i))))...)
 			out = append(out, cueText(start+i)...)
-			continue
+		} else {
+			nal := []byte{nalType, 0xe0}
+			body := make([]byte, 44)
+			for j := range body {
+				body[j] = byte(rng.Next())
+			}
+			nal = append(nal, body...)
+			out = append(out, u32(uint32(len(nal)))...)
+			out = append(out, nal...)
 		}
-		nal := []byte{nalType, 0xe0}
-		body := make([]byte, 44)
-		for j := range body {
-			body[j] = byte(rng.Next())
-		}
-		nal = append(nal, body...)
-		out = append(out, u32(uint32(len(nal)))...)
-		out = append(out, nal...)
+		frames = append(frames, out)
 	}
-	return out
+	return frames
 }
 
 func cueText(frame int) []byte {
@@ -272,22 +277,17 @@ func seiNAL(ticks uint64) []byte {
 
 // buildMoof writes moof{ mfhd, traf{ tfhd, tfdt, trun } } for one fragment.
 // Every sample field is explicit so nothing depends on mvex defaults.
-func buildMoof(spec TrackSpec, seq uint32, base uint64, n int, sync bool, payload []byte) []byte {
+func buildMoof(spec TrackSpec, seq uint32, base uint64, n int, sync bool, frames [][]byte) []byte {
 	tfhd := fullBox("tfhd", 0, 0x000020, concat(u32(spec.TrackID), u32(0x01010000)))
 	tfdt := fullBox("tfdt", 1, 0, u64(base))
-	per := len(payload) / maxInt(n, 1)
 	trunBody := concat(u32(uint32(n)), u32(0)) // sample_count, data_offset placeholder
 	for i := 0; i < n; i++ {
-		size := per
-		if i == n-1 {
-			size = len(payload) - per*(n-1)
-		}
 		flags := uint32(0x00010000) // sample_is_non_sync_sample
 		if sync && i == 0 {
 			flags = 0
 		}
 		trunBody = append(trunBody, u32(spec.FrameDur)...)
-		trunBody = append(trunBody, u32(uint32(size))...)
+		trunBody = append(trunBody, u32(uint32(len(frames[i])))...)
 		trunBody = append(trunBody, u32(flags)...)
 	}
 	trun := fullBox("trun", 0, 0x000701, trunBody)
@@ -304,13 +304,6 @@ func patchDataOffset(moof []byte, off int32) {
 		return
 	}
 	binary.BigEndian.PutUint32(moof[i+12:], uint32(off))
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }
 
 // WriteFile writes data to dir/name and returns the path.
