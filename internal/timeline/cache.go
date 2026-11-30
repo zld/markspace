@@ -1,7 +1,5 @@
 package timeline
 
-import "mediacore/internal/ebml"
-
 // CacheEntry is one reusable transform result keyed by source path.
 type CacheEntry struct {
 	// Finger is the fingerprint triple captured when the entry was produced.
@@ -98,12 +96,4 @@ func Evaluate(c *Cache, idx *Index, path string, now Fingerprint) CacheDecision 
 		d.CacheReason = iv.Reason
 	}
 	return d
-}
-
-// RecoveredCodes is the set of parse errors treated as isolated block faults.
-func RecoveredCodes() map[string]bool {
-	return map[string]bool{
-		ebml.CodeBadBlock: true, ebml.CodeDuplicateBlock: true,
-		ebml.CodeMissingTimecode: true,
-	}
 }

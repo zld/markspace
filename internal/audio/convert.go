@@ -11,12 +11,6 @@ type TrackInput struct {
 	PCM []int16
 }
 
-// FrameStats counts frames on both sides of the transform.
-type FrameStats struct {
-	InputFrames  int64
-	OutputFrames int64
-}
-
 // Result is the deterministic output of one conversion run.
 type Result struct {
 	Rate         int
