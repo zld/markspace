@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"avpipe/internal/model"
+	"avpipe/internal/repair"
 	"avpipe/internal/scan"
 )
 
@@ -69,19 +70,38 @@ func VerifyWith(opt VerifyOptions) (*Report, error) {
 	add("input_digest", m.InputDigest == idx.Digest, short(idx.Digest), short(m.InputDigest))
 	add("plan_digest", m.PlanDigest == idx.PlanDigest, short(idx.PlanDigest), short(m.PlanDigest))
 
-	// Sample count must equal the samples the manifest's own repair mapping
-	// makes deliverable: planned samples minus dropped, where dropped covers
-	// both the track that stopped on an illegal timestamp and the tail block
-	// lost to truncation.
-	planned := 0
-	for _, pt := range idx.Plan.Tracks {
-		planned += pt.TrackSamples()
+	// Sample count is re-derived independently: rerun repair over the fresh
+	// index and count the samples it would deliver. Trusting the manifest's
+	// own dropped count would let a forged manifest validate itself.
+	derived := repair.Repair(idx)
+	deliverable := 0
+	for i := range derived.Tracks {
+		deliverable += len(derived.Tracks[i].Samples)
 	}
-	deliverable := planned - m.DroppedSamples
 	add("sample_count", m.Stats.Samples == deliverable, fmt.Sprintf("%d", deliverable), fmt.Sprintf("%d", m.Stats.Samples))
-	if m.Stats.Samples != deliverable {
-		add("dropped_samples", false, fmt.Sprintf("%d planned - %d dropped", planned, m.DroppedSamples), fmt.Sprintf("%d delivered", m.Stats.Samples))
+
+	// The repair mapping must match the fresh derivation, not just be
+	// internally consistent.
+	wantCorr := map[string]bool{}
+	for i := range derived.Tracks {
+		for _, c := range derived.Tracks[i].Corrections {
+			wantCorr[fmt.Sprintf("%d/%d/%s/%d/%d", c.Track, c.Sample, c.Kind, c.RawNS, c.OffsetNS)] = true
+		}
 	}
+	gotCorr := map[string]bool{}
+	for _, c := range m.Corrections {
+		gotCorr[fmt.Sprintf("%d/%d/%s/%d/%d", c.Track, c.Sample, c.Kind, c.RawNS, c.OffsetNS)] = true
+	}
+	corrMatch := len(wantCorr) == len(gotCorr)
+	if corrMatch {
+		for k := range wantCorr {
+			if !gotCorr[k] {
+				corrMatch = false
+				break
+			}
+		}
+	}
+	add("repair_matches_input", corrMatch, fmt.Sprintf("%d derived corrections", len(wantCorr)), fmt.Sprintf("%d recorded", len(gotCorr)))
 	add("record_count", len(m.Records) == m.Stats.Samples, fmt.Sprintf("%d", m.Stats.Samples), fmt.Sprintf("%d", len(m.Records)))
 	add("boundaries", m.Stats.Boundaries == idx.Boundaries(), fmt.Sprintf("%d", idx.Boundaries()), fmt.Sprintf("%d", m.Stats.Boundaries))
 
