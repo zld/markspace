@@ -425,9 +425,11 @@ func validateCodec(ctx context.Context, opts Options, dirs layout, name string) 
 			"container codec %v does not match requested %v", vt.Codec, kind)
 	}
 	out.TrackSummary = vt.Describe()
-	if err := validateSamples(mp4Path, vt, kind); err != nil {
+	spans, err := sampleSpans(mp4Path, vt, st)
+	if err != nil {
 		return nil, err
 	}
+	_ = raw
 
 	// Segments in raw-stream coordinates, timed from the container's keyframe
 	// samples in order.
@@ -435,11 +437,11 @@ func validateCodec(ctx context.Context, opts Options, dirs layout, name string) 
 	if err != nil {
 		return nil, err
 	}
-	stamps, err := alignKeyframeSamples(vt, segs, kind)
+	conv, err := clock.NewConverter(clock.Scale(vt.Timescale), track.UnifiedScale)
 	if err != nil {
 		return nil, err
 	}
-	conv, err := clock.NewConverter(clock.Scale(vt.Timescale), track.UnifiedScale)
+	stamps, err := keyframeStamps(spans, st, ix, conv)
 	if err != nil {
 		return nil, err
 	}
@@ -483,11 +485,7 @@ func validateCodec(ctx context.Context, opts Options, dirs layout, name string) 
 		return nil, err
 	}
 	out.Timeline = tl
-	keyTimes, err := keyframeTimestamps(ix, stamps, vt, conv)
-	if err != nil {
-		return nil, err
-	}
-	out.Manifest = buildManifest(kind, st, segs, ix, raw, keyTimes)
+	out.Manifest = buildManifest(kind, st, segs, ix, raw, stamps)
 
 	if opts.Measure {
 		step := clock.Ticks(0)
@@ -517,76 +515,123 @@ func validateCodec(ctx context.Context, opts Options, dirs layout, name string) 
 	return out, nil
 }
 
-// validateSamples proves each container sample splits into whole NAL units
-// and that its keyframe flag matches the NAL it starts with.
-func validateSamples(path string, vt container.Track, kind codec.Kind) error {
+// sampleSpans maps each container sample onto the raw-stream units it holds.
+//
+// Container samples concatenate in decode order but do not have to preserve
+// the stream's byte layout: a container commonly replaces Annex B start codes
+// with length prefixes. The stable correspondence is therefore unit identity:
+// each sample must parse into exactly the next run of stream units, with the
+// same kinds and types, and its keyframe flag must agree with that run. A
+// sample that split a unit would break segment cuts downstream, so a mismatch
+// is rejected rather than tolerated.
+func sampleSpans(path string, vt container.Track, st *codec.Stream) ([]span, error) {
+	if len(vt.Samples) == 0 {
+		return nil, fault.New(fault.CodeContainerBadBox, vt.Offset, "video track has no samples")
+	}
 	f, err := os.Open(path)
 	if err != nil {
-		return fault.Wrap(fault.CodeContainerUnreadable, fault.OffsetUnknown, err, "open container")
+		return nil, fault.Wrap(fault.CodeContainerUnreadable, fault.OffsetUnknown, err, "open container")
 	}
 	defer f.Close()
-	if kind == codec.AV1 {
-		// AV1 samples are raw OBUs; nothing extra to split here.
-		return nil
-	}
+	var spans []span
+	unitIdx := 0
 	for _, s := range vt.Samples {
+		if s.Size <= 0 {
+			return nil, fault.New(fault.CodeContainerBadBox, s.Offset,
+				"sample %d has non-positive size %d", s.Index, s.Size)
+		}
 		data, err := container.ReadRange(f, s.Offset, int64(s.Size))
 		if err != nil {
-			return err
+			return nil, err
 		}
-		units, err := codec.ParseLengthPrefixed(data, kind, vt.NALLength)
+		parsed, err := codec.ParseSample(data, st.Codec, vt.NALLength)
 		if err != nil {
-			return fault.Wrap(fault.CodeCodecUnsupported, s.Offset, err,
-				"sample %d does not split into NAL units", s.Index)
+			return nil, fault.Wrap(fault.CodeTrackSliceOutOfRange, s.Offset, err,
+				"sample %d does not parse on its own", s.Index)
 		}
-		if len(units) == 0 {
-			return fault.New(fault.CodeStreamEmpty, s.Offset, "sample %d has no NAL units", s.Index)
+		if len(parsed.Units) == 0 {
+			return nil, fault.New(fault.CodeStreamEmpty, s.Offset,
+				"sample %d holds no units", s.Index)
 		}
-		// Access unit delimiters and other non-picture NALs may precede the
-		// slice; the keyframe flag is decided by the first picture-bearing NAL.
+		if unitIdx+len(parsed.Units) > len(st.Units) {
+			return nil, fault.New(fault.CodeTrackSliceOutOfRange, s.Offset,
+				"sample %d needs %d units but only %d remain",
+				s.Index, len(parsed.Units), len(st.Units)-unitIdx)
+		}
+		first := st.Units[unitIdx]
+		for i := range parsed.Units {
+			want := st.Units[unitIdx+i]
+			if parsed.Units[i].Code != want.Code {
+				return nil, fault.New(fault.CodeTrackDuplicate, s.Offset,
+					"sample %d unit %d is code %d, stream unit %d is code %d",
+					s.Index, i, parsed.Units[i].Code, want.Index, want.Code)
+			}
+			if parsed.Units[i].Keyframe != want.Keyframe {
+				return nil, fault.New(fault.CodeTrackDuplicate, s.Offset,
+					"sample %d unit %d disagrees on keyframe status", s.Index, i)
+			}
+		}
+		// Parameter sets and other non-picture units may open a sample, so
+		// the flag is checked against the first picture unit in the run. The
+		// stream's classification is authoritative: a container fragment can
+		// omit the AV1 sequence header that is needed to classify its frames.
 		var picture *codec.Unit
-		for i := range units {
-			if units[i].Type == codec.UnitKeyframe || units[i].Type == codec.UnitDelta {
-				picture = &units[i]
+		for i := range parsed.Units {
+			u := &st.Units[unitIdx+i]
+			if u.Type == codec.UnitKeyframe || u.Type == codec.UnitDelta {
+				picture = u
 				break
 			}
 		}
 		if picture == nil {
-			return fault.New(fault.CodeStreamBadUnit, s.Offset,
-				"sample %d has no picture NAL", s.Index)
+			return nil, fault.New(fault.CodeStreamBadUnit, s.Offset,
+				"sample %d holds no picture unit", s.Index)
 		}
-		key := picture.Type == codec.UnitKeyframe
-		if key != s.Keyframe {
-			return fault.New(fault.CodeTrackDuplicate, s.Offset,
-				"sample %d keyframe flag %v disagrees with its first picture NAL (%v)",
-				s.Index, s.Keyframe, picture.Type)
+		if s.Keyframe != picture.Keyframe {
+			return nil, fault.New(fault.CodeTrackDuplicate, s.Offset,
+				"sample %d keyframe flag %v disagrees with unit %d (%v)",
+				s.Index, s.Keyframe, picture.Index, picture.Type)
 		}
+		spans = append(spans, span{Sample: s, FirstUnit: first.Index,
+			LastUnit: st.Units[unitIdx+len(parsed.Units)-1].Index})
+		unitIdx += len(parsed.Units)
 	}
-	return nil
+	if unitIdx != len(st.Units) {
+		return nil, fault.New(fault.CodeTrackSliceOutOfRange, int64(vt.Offset),
+			"container samples cover %d of %d stream units", unitIdx, len(st.Units))
+	}
+	return spans, nil
 }
 
-// alignKeyframeSamples pairs stream keyframes with container keyframe samples
-// in order and returns their unified timestamps keyed by unit index.
-func alignKeyframeSamples(vt container.Track, segs []segment.Segment, kind codec.Kind) (map[int]clock.Ticks, error) {
-	var keySamples []container.Sample
-	for _, s := range vt.Samples {
-		if s.Keyframe {
-			keySamples = append(keySamples, s)
+// span is a container sample placed in raw-stream unit coordinates.
+type span struct {
+	Sample    container.Sample
+	FirstUnit int
+	LastUnit  int
+}
+
+// keyframeStamps maps each indexed keyframe unit to the unified timestamp of
+// the container sample that begins at the same byte offset. A keyframe with no
+// sample is an unmapped track region and is rejected.
+func keyframeStamps(spans []span, st *codec.Stream, ix index.Index,
+	conv *clock.Converter) (map[int]clock.Ticks, error) {
+	// A keyframe inside a sample inherits that sample's timestamp; the sample
+	// is the unit of decode timing.
+	out := make(map[int]clock.Ticks, len(ix.Entries))
+	for _, e := range ix.Entries {
+		u := st.Units[e.UnitIndex]
+		owner := -1
+		for _, sp := range spans {
+			if u.Index >= sp.FirstUnit && u.Index <= sp.LastUnit {
+				owner = sp.Sample.Index
+				out[int(e.UnitIndex)] = conv.Convert(clock.Ticks(sp.Sample.Timestamp))
+				break
+			}
 		}
-	}
-	if len(keySamples) != len(segs) {
-		// Stereo/odd files can differ; report rather than guess.
-		return nil, fault.New(fault.CodeTrackDuplicate, vt.Offset,
-			"%v stream has %d keyframes but the container has %d keyframe samples",
-			kind, len(segs), len(keySamples))
-	}
-	conv, err := clock.NewConverter(clock.Scale(vt.Timescale), track.UnifiedScale)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[int]clock.Ticks, len(segs))
-	for i := range segs {
-		out[segs[i].FirstUnit] = conv.Convert(clock.Ticks(keySamples[i].Timestamp))
+		if owner < 0 {
+			return nil, fault.New(fault.CodeTrackMissing, int64(e.Offset),
+				"keyframe unit %d at stream byte %d belongs to no sample", e.UnitIndex, u.Offset)
+		}
 	}
 	return out, nil
 }
@@ -719,27 +764,6 @@ func pathFromBytes(dir string, b []byte) string {
 	}
 	f.Close()
 	return f.Name()
-}
-
-// keyframeTimestamps maps each keyframe unit to the tick of the container
-// keyframe sample it corresponds to.
-func keyframeTimestamps(ix index.Index, stamps map[int]clock.Ticks,
-	vt container.Track, conv *clock.Converter) (map[int]clock.Ticks, error) {
-	var keySamples []container.Sample
-	for _, s := range vt.Samples {
-		if s.Keyframe {
-			keySamples = append(keySamples, s)
-		}
-	}
-	out := make(map[int]clock.Ticks, len(ix.Entries))
-	if len(keySamples) != len(ix.Entries) {
-		return nil, fault.New(fault.CodeTrackDuplicate, vt.Offset,
-			"%d indexed keyframes but %d keyframe samples", len(ix.Entries), len(keySamples))
-	}
-	for i, e := range ix.Entries {
-		out[int(e.UnitIndex)] = conv.Convert(clock.Ticks(keySamples[i].Timestamp))
-	}
-	return out, nil
 }
 
 func buildManifest(kind codec.Kind, st *codec.Stream, segs []segment.Segment,

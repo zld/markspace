@@ -89,22 +89,16 @@ func writeContainer(c Codec, rawPath, outPath string) error {
 	// precede a keyframe travel with it. This keeps container sample counts in
 	// step with raw-stream keyframe counts and makes each picture decodable
 	// from a keyframe cut.
+	// Container samples are cut on picture boundaries, so their
+	// concatenation aligns exactly with the stream's unit boundaries. AV1
+	// temporal units are delimited by temporal delimiter OBUs; other codecs
+	// cut after each picture unit.
 	var cuts []int
 	if kind == codec.AV1 {
-		// AV1 temporal units are delimited by temporal delimiter OBUs and fall
-		// back to shown frame OBUs when a delimiter is absent.
 		cuts = []int{0}
 		for i := 1; i < len(st.Units); i++ {
-			if st.Units[i].Code == 2 { // temporal delimiter
+			if st.Units[i].Code == 2 {
 				cuts = append(cuts, i)
-			}
-		}
-		if len(cuts) < 2 {
-			cuts = []int{0}
-			for i := 1; i < len(st.Units); i++ {
-				if st.Units[i-1].Type == codec.UnitKeyframe || st.Units[i-1].Type == codec.UnitDelta {
-					cuts = append(cuts, i)
-				}
 			}
 		}
 	} else {

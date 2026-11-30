@@ -116,6 +116,28 @@ func leb128(data []byte, off int) (val uint64, used int, err error) {
 }
 
 func parseOBU(data []byte, kind Kind, limit Limit) (*Stream, error) {
+	return parseOBUWith(data, kind, limit, true)
+}
+
+// ParseSample parses an OBU fragment (a container sample) that may begin
+// without a sequence header. The full-stream parser is preferred for complete
+// streams; this variant exists so per-sample boundaries can be compared with
+// the stream without requiring every sample to be self-contained.
+func ParseSample(data []byte, kind Kind, nalLength int) (*Stream, error) {
+	if kind != AV1 {
+		units, err := ParseLengthPrefixed(data, kind, nalLength)
+		if err != nil {
+			return nil, err
+		}
+		return &Stream{Codec: kind, Size: int64(len(data)), Units: units}, nil
+	}
+	return parseOBUWith(data, kind, Limit{}, false)
+}
+
+func parseOBUWith(data []byte, kind Kind, limit Limit, requireSeq bool) (*Stream, error) {
+	if limit == (Limit{}) {
+		limit = DefaultLimits
+	}
 	st := &Stream{Codec: kind, Size: int64(len(data))}
 	var seq seqState
 	for pos := 0; pos < len(data); {
@@ -199,7 +221,7 @@ func parseOBU(data []byte, kind Kind, limit Limit) (*Stream, error) {
 	if len(st.Units) == 0 {
 		return nil, fault.New(fault.CodeStreamEmpty, 0, "no OBU found")
 	}
-	if !seq.present {
+	if requireSeq && !seq.present {
 		return nil, fault.New(fault.CodeStreamBadHeader, 0, "stream has no sequence header")
 	}
 	return st, nil
