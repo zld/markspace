@@ -280,17 +280,21 @@ func measureLoudness(ctx context.Context, opts Options, rep *Report) error {
 	}
 	_, dia, err := run(ctx, opts.Tools.ffmpeg(), args)
 	if err != nil {
-		// Missing audio is not a measurement failure for a video-only fixture.
-		if strings.Contains(dia, "matches no streams") ||
-			strings.Contains(dia, "does not contain any stream") ||
-			strings.Contains(dia, "Invalid argument") {
+		// A container without an audio stream has nothing to measure; an
+		// explicit AudioOnly request that fails is a real error.
+		if !opts.AudioOnly &&
+			(strings.Contains(dia, "matches no streams") ||
+				strings.Contains(dia, "does not contain any stream")) {
 			return nil
 		}
 		return fault.Wrap(fault.CodeLoudness, opts.CorruptAt, err, "loudness measurement failed")
 	}
 	m := peakRe.FindStringSubmatch(dia)
 	if m == nil {
-		// Try the live "M: ... Peak:" meters when no summary was printed.
+		if opts.AudioOnly {
+			return fault.New(fault.CodeLoudness, opts.CorruptAt,
+				"loudness summary not found in decoder output")
+		}
 		return nil
 	}
 	peak, perr := strconv.ParseFloat(m[1], 64)

@@ -110,3 +110,19 @@ func TestMeasureRealFixture(t *testing.T) {
 		t.Fatal("peak differs between runs")
 	}
 }
+
+func TestAudioOnlyRequiresSummary(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	dir := t.TempDir()
+	empty := filepath.Join(dir, "empty.wav")
+	if err := os.WriteFile(empty, []byte("not audio"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Measure(context.Background(), Options{Path: empty, AudioOnly: true})
+	fe, _ := fault.From(err)
+	if fe == nil || fe.Code != fault.CodeLoudness {
+		t.Fatalf("err=%v", err)
+	}
+}
