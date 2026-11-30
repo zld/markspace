@@ -172,25 +172,36 @@ func Merge(inputs []TrackInput) (*Timeline, error) {
 }
 
 // projectGaps maps reorder gaps onto time using the received packets that
-// border them. Packets are sorted by extended sequence; a gap before the
-// first or after the last received packet is bounded by that edge.
+// border them. Ordering by extended sequence (not arrival order) makes the
+// lookup correct even when a reorder jump emits pending packets ahead of a
+// lower packet. A gap before the first or after the last received packet is
+// bounded by that edge.
 func projectGaps(gaps []ing.Gap, seqs []uint64, abs []int64, base int64) []TimedGap {
 	if len(gaps) == 0 || len(seqs) == 0 {
 		return nil
 	}
+	type point struct {
+		seq uint64
+		nan int64
+	}
+	pts := make([]point, len(seqs))
+	for i := range seqs {
+		pts[i] = point{seq: seqs[i], nan: abs[i]}
+	}
+	sort.Slice(pts, func(i, j int) bool { return pts[i].seq < pts[j].seq })
 	out := make([]TimedGap, 0, len(gaps))
 	for _, g := range gaps {
 		// First packet with sequence beyond the gap.
-		after := sort.Search(len(seqs), func(i int) bool { return seqs[i] > g.End })
+		after := sort.Search(len(pts), func(i int) bool { return pts[i].seq > g.End })
 		// Last packet with sequence before the gap.
-		before := sort.Search(len(seqs), func(i int) bool { return seqs[i] >= g.Start }) - 1
-		startNs := abs[0]
-		endNs := abs[len(abs)-1]
+		before := sort.Search(len(pts), func(i int) bool { return pts[i].seq >= g.Start }) - 1
+		startNs := pts[0].nan
+		endNs := pts[len(pts)-1].nan
 		if before >= 0 {
-			startNs = abs[before]
+			startNs = pts[before].nan
 		}
-		if after < len(abs) {
-			endNs = abs[after]
+		if after < len(pts) {
+			endNs = pts[after].nan
 		}
 		out = append(out, TimedGap{
 			StartNanos: startNs - base,

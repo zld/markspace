@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"regress/internal/fixture"
+	"regress/internal/timeline"
 )
 
 func runCLI(t *testing.T, args ...string) (int, string, string) {
@@ -197,5 +200,43 @@ func TestResumeRecoversTruncatedIndex(t *testing.T) {
 	}
 	if !strings.Contains(out, "recomputed_fragments=3") {
 		t.Fatalf("expected all fragments recomputed:\n%s", out)
+	}
+}
+
+func TestDamagedTimelineProjectsGaps(t *testing.T) {
+	dir := t.TempDir()
+	path, err := fixture.WriteDamagedStream(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	an, err := analyzeStream(path, demoRoles(fixture.DefaultStream()), 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if an.ReadErr == nil {
+		t.Fatal("damaged stream should carry a read error")
+	}
+	if an.Timeline == nil {
+		t.Fatal("valid records before truncation should still form a timeline")
+	}
+	var video *timeline.TrackTiming
+	for i := range an.Timeline.Tracks {
+		if an.Timeline.Tracks[i].Name == "video" {
+			video = &an.Timeline.Tracks[i]
+		}
+	}
+	if video == nil {
+		t.Fatal("no video track")
+	}
+	if len(video.Gaps) != int(an.Gaps) {
+		t.Fatalf("timeline gaps %d, reorder gaps %d", len(video.Gaps), an.Gaps)
+	}
+	for _, g := range video.Gaps {
+		if g.EndNanos < g.StartNanos {
+			t.Fatalf("gap time inverted: %+v", g)
+		}
+		if g.Packets == 0 {
+			t.Fatalf("gap with no missing packets: %+v", g)
+		}
 	}
 }
