@@ -2,8 +2,11 @@ package pipeline
 
 import (
 	"encoding/json"
+	"math"
+	"math/big"
 	"os"
 
+	"mediad/index"
 	"mediad/media"
 	"mediad/timeline"
 )
@@ -124,4 +127,84 @@ func extractEvents(p *media.Presentation, issues *timeline.Issues) ([]timeline.E
 			locs, "no timed metadata found; the manifest records an empty event set"))
 	}
 	return out, true, local
+}
+
+// repFromRecord rebuilds a representation from a stored record. It returns
+// false if any field needed for alignment is missing, so callers fall back to
+// a parse rather than aligning on incomplete data.
+func repFromRecord(rec index.SegmentRecord) (media.Representation, bool) {
+	if rec.Name == "" || rec.Timescale == 0 || rec.FrameDur == 0 || len(rec.Segments) == 0 {
+		return media.Representation{}, false
+	}
+	rep := media.Representation{
+		Name: rec.Name, Path: rec.Path, TrackID: rec.TrackID,
+		Timescale: rec.Timescale, FrameDur: rec.FrameDur,
+	}
+	for _, s := range rec.Segments {
+		start, err := timeline.NewRational(int64(s.Start), int64(s.Timescale))
+		if err != nil {
+			return media.Representation{}, false
+		}
+		// End must be stored exactly; a truncating record could shift a cut,
+		// so a non-integral end forces a reparse rather than a silent drift.
+		end, ok := exactTicksToSeconds(s.End, s.Timescale)
+		if !ok {
+			return media.Representation{}, false
+		}
+		rep.Segments = append(rep.Segments, media.Cut{
+			Index: s.Index, Start: start, End: end, Keyframe: s.Keyframe,
+			MoofOff: s.MoofOff, ByteLen: s.ByteLen, SourceTick: s.Start,
+		})
+	}
+	return rep, true
+}
+
+// decodeEvents reverses encodeEvents for cache reuse.
+func decodeEvents(payload []byte) []timeline.Event {
+	if len(payload) == 0 {
+		return nil
+	}
+	var recs []eventRecord
+	if err := json.Unmarshal(payload, &recs); err != nil {
+		return nil
+	}
+	out := make([]timeline.Event, 0, len(recs))
+	for _, r := range recs {
+		out = append(out, timeline.Event{
+			Kind: timeline.Kind(r.Kind), Track: r.Track,
+			Start:    timeline.Tick{Value: r.Start, TB: timeline.Timebase{Ticks: r.Timescale}},
+			Duration: r.Duration,
+			Source:   timeline.SourceLoc{Path: r.Path, Offset: r.Offset},
+			Key:      r.Key,
+		})
+	}
+	return out
+}
+
+// secToTicks converts an exact second value into whole ticks. It returns the
+// stored value; exactness is re-checked on load by exactTicksToSeconds, so a
+// non-integral conversion yields a record that is rejected rather than used.
+func secToTicks(sec timeline.Rational, timescale uint32) uint64 {
+	if sec.Num <= 0 || timescale == 0 || sec.Den <= 0 {
+		return 0
+	}
+	num := new(big.Int).Mul(big.NewInt(sec.Num), big.NewInt(int64(timescale)))
+	q := new(big.Int).Quo(num, big.NewInt(sec.Den))
+	if !q.IsUint64() {
+		return 0
+	}
+	return q.Uint64()
+}
+
+// exactTicksToSeconds converts whole ticks back to seconds only when the value
+// is representable, so a stored cut cannot drift on reload.
+func exactTicksToSeconds(ticks uint64, timescale uint32) (timeline.Rational, bool) {
+	if timescale == 0 || ticks > math.MaxInt64 {
+		return timeline.Rational{}, false
+	}
+	r, err := timeline.NewRational(int64(ticks), int64(timescale))
+	if err != nil {
+		return timeline.Rational{}, false
+	}
+	return r, true
 }

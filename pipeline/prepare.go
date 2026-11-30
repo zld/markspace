@@ -36,16 +36,37 @@ func prepare(cfg JobConfig, store *index.Store, cache *index.Cache, res *JobResu
 			continue
 		}
 		action := index.ActionParse
+		var record index.SegmentRecord
+		haveRecord := false
 		if store != nil {
-			a, _, err := store.Reconcile(fp)
+			a, rec, err := store.Reconcile(fp)
 			if err != nil {
 				issues.Add(timeline.NewIssue(timeline.CodeFingerprint, timeline.SeverityWarning,
 					timeline.SourceLoc{Path: in}, "index record unusable, reparsing: %v", err))
 				a = index.ActionParse
 			}
 			action = a
+			record, haveRecord = rec, len(rec.Segments) > 0
 		}
 		res.ParseActions[in] = action
+
+		// Genuine reuse: when the fingerprint is unchanged and the stored
+		// record is complete, rebuild the representation and events from the
+		// index instead of re-parsing the media. Anything missing falls back
+		// to a parse rather than serving a partial result.
+		if action == index.ActionReused && haveRecord {
+			rep, ok := repFromRecord(record)
+			if ok {
+				var evs []timeline.Event
+				if cache != nil {
+					if payload, hit := cache.Get(in, fp); hit {
+						evs = decodeEvents(payload)
+					}
+				}
+				out = append(out, representationInput{path: in, rep: rep, fp: fp, action: action, events: evs})
+				continue
+			}
+		}
 
 		pres, pis, err := media.ParseFile(in)
 		if err != nil {
@@ -69,7 +90,8 @@ func prepare(cfg JobConfig, store *index.Store, cache *index.Cache, res *JobResu
 			continue
 		}
 		if store != nil && action != index.ActionReused {
-			if err := store.Put(index.SegmentRecord{Path: in, Finger: fp, Segments: toIndexSegments(rep)}); err != nil {
+			if err := store.Put(index.SegmentRecord{Path: in, Finger: fp, Name: rep.Name, TrackID: rep.TrackID,
+				Timescale: rep.Timescale, FrameDur: rep.FrameDur, Segments: toIndexSegments(rep)}); err != nil {
 				issues.Add(timeline.NewIssue(timeline.CodeFingerprint, timeline.SeverityWarning,
 					timeline.SourceLoc{Path: in}, "could not persist index: %v", err))
 			}
@@ -96,9 +118,12 @@ func prepare(cfg JobConfig, store *index.Store, cache *index.Cache, res *JobResu
 func toIndexSegments(rep media.Representation) []index.Segment {
 	out := make([]index.Segment, 0, len(rep.Segments))
 	for _, c := range rep.Segments {
+		// Start/End are stored in seconds*timescale ticks so a reused record
+		// rebuilds identical rational cut points.
 		out = append(out, index.Segment{
 			Representation: rep.Name, TrackID: rep.TrackID, Index: c.Index,
-			Start: c.SourceTick, Timescale: rep.Timescale, Keyframe: c.Keyframe,
+			Start: c.SourceTick, End: secToTicks(c.End, rep.Timescale),
+			Timescale: rep.Timescale, Keyframe: c.Keyframe,
 			MoofOff: c.MoofOff, ByteLen: c.ByteLen,
 		})
 	}

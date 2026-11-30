@@ -215,3 +215,36 @@ func TestJobCorruptInputRefusesPublication(t *testing.T) {
 		t.Fatal("a failed job must not publish a manifest")
 	}
 }
+
+// TestJobReuseProducesIdenticalManifest: a second run over unchanged inputs
+// must rebuild the representation from the stored index (not by parsing) and
+// still produce the exact same digest.
+func TestJobReuseProducesIdenticalManifest(t *testing.T) {
+	rig := newJobRig(t)
+	store, cp, cache := rig.open(t)
+	first, err := Run(cfgFor(rig, 4), store, cp, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Fresh checkpoint so the second run recomputes rows, but keep the store
+	// so the index is reusable.
+	cp2, err := index.OpenCheckpoint(filepath.Join(rig.dir, "ckpt2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Run(cfgFor(rig, 4), store, cp2, index.NewCache(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !second.IndexReused {
+		t.Fatal("second run must reuse the index")
+	}
+	for path, action := range second.ParseActions {
+		if action != index.ActionReused {
+			t.Fatalf("%s: action %v, want reused", path, action)
+		}
+	}
+	if second.Digest != first.Digest {
+		t.Fatalf("reuse digest %s != parse digest %s", second.Digest, first.Digest)
+	}
+}

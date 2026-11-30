@@ -17,10 +17,16 @@ var ErrNotFound = errors.New("index: entry not found")
 // SegmentRecord is the durable result of parsing one representation. It is
 // what a resumed job reuses instead of re-reading the media.
 type SegmentRecord struct {
-	Path      string      `json:"path"`
-	Finger    Fingerprint `json:"fingerprint"`
-	Segments  []Segment   `json:"segments"`
-	UpdatedAt string      `json:"updated_at"`
+	Path   string      `json:"path"`
+	Finger Fingerprint `json:"fingerprint"`
+	// Name, TrackID, Timescale and FrameDur let a reused record rebuild the
+	// representation without re-parsing the media.
+	Name      string    `json:"name"`
+	TrackID   uint32    `json:"track_id"`
+	Timescale uint32    `json:"timescale"`
+	FrameDur  uint64    `json:"frame_dur"`
+	Segments  []Segment `json:"segments"`
+	UpdatedAt string    `json:"updated_at"`
 }
 
 // Segment is one fragment of one representation, in the representation's own
@@ -30,6 +36,7 @@ type Segment struct {
 	TrackID        uint32 `json:"track_id"`
 	Index          int    `json:"index"`
 	Start          uint64 `json:"start_ticks"`
+	End            uint64 `json:"end_ticks"`
 	Duration       uint64 `json:"duration_ticks"`
 	Timescale      uint32 `json:"timescale"`
 	// Keyframe marks a cut point, i.e. the fragment begins on an IDR.
