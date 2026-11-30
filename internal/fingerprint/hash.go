@@ -16,7 +16,7 @@ import (
 
 // Stable error codes.
 const (
-	ErrEmptyBlock   = "FP_EMPTY_BLOCK"
+	ErrEmptyBlock     = "FP_EMPTY_BLOCK"
 	ErrFormatMismatch = "FP_FORMAT_MISMATCH"
 )
 

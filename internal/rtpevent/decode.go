@@ -50,11 +50,11 @@ func ReadFile(path string) ([]Event, error) {
 	}
 	pkt := &rtp.Packet{}
 	var (
-		events        []Event
-		off           int64
-		anchorTS      uint32
-		anchorClock   uint32
-		anchorID      string
+		events      []Event
+		off         int64
+		anchorTS    uint32
+		anchorClock uint32
+		anchorID    string
 	)
 	for len(raw) > 0 {
 		if len(raw) < 4 {

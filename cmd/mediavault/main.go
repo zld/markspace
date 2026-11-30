@@ -11,16 +11,24 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 
 	"mediavault/internal/app"
 	"mediavault/internal/fixture"
 )
 
 func main() {
+	// SIGINT/SIGTERM cancels the run; the kernel then keeps only
+	// validated, atomically committed blocks and writes a checkpoint.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	if len(os.Args) < 2 {
 		usage()
 		os.Exit(app.ExitFatal)
@@ -29,9 +37,9 @@ func main() {
 	args := os.Args[2:]
 	switch cmd {
 	case "demo":
-		os.Exit(runDemo(args))
+		os.Exit(runDemo(ctx, args))
 	case "resume":
-		os.Exit(runResume(args))
+		os.Exit(runResume(ctx, args))
 	case "-h", "--help", "help":
 		usage()
 		os.Exit(app.ExitOK)
@@ -79,7 +87,7 @@ func parseCommon(args []string, isDemo bool) (commonFlags, error) {
 // blockFramesFlag keeps the block size fixed for the demo material.
 func blockFramesFlag() int { return 1024 }
 
-func runDemo(args []string) int {
+func runDemo(ctx context.Context, args []string) int {
 	c, err := parseCommon(args, true)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -91,11 +99,11 @@ func runDemo(args []string) int {
 		BudgetBlocks: c.budgetBlocks, InterruptAfter: c.interruptAfter,
 		BlockFrames: blockFramesFlag(), VolumeTargetBytes: c.volumeTarget,
 	}
-	outcome := app.Run(cfg, spec, c.corrupt)
+	outcome := app.RunContext(ctx, cfg, spec, c.corrupt)
 	return emit(outcome)
 }
 
-func runResume(args []string) int {
+func runResume(ctx context.Context, args []string) int {
 	c, err := parseCommon(args, false)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -106,7 +114,7 @@ func runResume(args []string) int {
 		BudgetBlocks: c.budgetBlocks, BlockFrames: blockFramesFlag(),
 	}
 	// Resume ignores injected corruption and interrupt flags.
-	outcome := app.Resume(cfg, fixture.DefaultSpec(c.seed).SampleID)
+	outcome := app.ResumeContext(ctx, cfg, fixture.DefaultSpec(c.seed).SampleID)
 	return emit(outcome)
 }
 

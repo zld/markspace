@@ -190,8 +190,8 @@ func ReadManifest(workDir string) (*Manifest, error) {
 
 // BlockError is an archive error with a stable code and byte offset.
 type BlockError struct {
-	Code   string
-	Offset int64
+	Code    string
+	Offset  int64
 	Message string
 }
 

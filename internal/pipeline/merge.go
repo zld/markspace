@@ -10,16 +10,29 @@ import (
 // is a pure function of the block indices, so changing the worker
 // count cannot change the merged sequence or any derived summary.
 func Merge(ctx context.Context, results <-chan Result) ([]Result, error) {
+	collected, err := Drain(ctx, results)
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(collected, func(i, j int) bool {
+		return collected[i].Job.Index < collected[j].Job.Index
+	})
+	return collected, nil
+}
+
+// Drain collects every result the workers have already produced and
+// stops when the channel closes or ctx is cancelled. Unlike Merge it
+// does not sort and, on cancellation, returns the partial set together
+// with ErrCancelled so callers can keep only work that was actually
+// finished and atomically committed.
+func Drain(ctx context.Context, results <-chan Result) ([]Result, error) {
 	var collected []Result
 	for {
 		select {
 		case <-ctx.Done():
-			return nil, newErr(ErrCancelled, "merge interrupted: "+ctx.Err().Error())
+			return collected, newErr(ErrCancelled, "drain interrupted: "+ctx.Err().Error())
 		case r, ok := <-results:
 			if !ok {
-				sort.SliceStable(collected, func(i, j int) bool {
-					return collected[i].Job.Index < collected[j].Job.Index
-				})
 				return collected, nil
 			}
 			collected = append(collected, r)

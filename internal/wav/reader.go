@@ -46,8 +46,8 @@ func newErr(code string, offset int64, path, msg string) *Error {
 
 // Format describes the PCM layout of an opened file.
 type Format struct {
-	SampleRate   uint32
-	Channels     uint16
+	SampleRate    uint32
+	Channels      uint16
 	BitsPerSample uint16
 	// FrameSize is the byte size of one interleaved multi-channel frame.
 	FrameSize int

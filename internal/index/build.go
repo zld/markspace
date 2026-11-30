@@ -38,10 +38,10 @@ type Format struct {
 
 // Index is the full random-access layout of one WAV file.
 type Index struct {
-	Format       Format
-	TotalFrames  int64
-	BlockFrames  int64
-	Blocks       []Block
+	Format      Format
+	TotalFrames int64
+	BlockFrames int64
+	Blocks      []Block
 	// dataOffset is the WAV payload base used to compute byte ranges.
 	dataOffset int64
 	frameSize  int64
@@ -86,9 +86,9 @@ func Build(fr *wav.Reader, blockFrames int) (*Index, error) {
 // Span identifies the blocks overlapping the half-open sample range
 // [start, end) together with the per-block trimmed sample window.
 type Span struct {
-	Block       Block
-	ReadStart   int64 // inclusive sample relative to the whole material
-	ReadEnd     int64 // exclusive sample relative to the whole material
+	Block     Block
+	ReadStart int64 // inclusive sample relative to the whole material
+	ReadEnd   int64 // exclusive sample relative to the whole material
 }
 
 // Lookup resolves a half-open sample range to covering blocks.

@@ -48,15 +48,15 @@ func finalize(cfg Config, sampleID string, ix *index.Index, mappings []clock.Map
 			manifest.Blocks[t.block.Index] = t.entry
 		} else {
 			manifest.Blocks[t.block.Index] = archive.BlockEntry{
-				Index:        t.block.Index,
-				SHA256:       t.item.SHA256,
-				StartSample:  t.block.StartSample,
-				EndSample:    t.block.EndSample,
-				SourceOffset: t.block.ByteOffset,
-				SourceLength: t.block.Length,
+				Index:         t.block.Index,
+				SHA256:        t.item.SHA256,
+				StartSample:   t.block.StartSample,
+				EndSample:     t.block.EndSample,
+				SourceOffset:  t.block.ByteOffset,
+				SourceLength:  t.block.Length,
 				ArchiveOffset: t.item.ArchiveOffset,
-				Status:       archive.StatusCorrupt,
-				FailureCode:  t.failCode,
+				Status:        archive.StatusCorrupt,
+				FailureCode:   t.failCode,
 				FailureOffset: t.block.ByteOffset,
 			}
 		}

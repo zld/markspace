@@ -17,11 +17,11 @@ const (
 
 // Error identifies the first event that failed a mapping or validation.
 type Error struct {
-	Code      string
-	EventID   string
-	EventSeq  int
-	Offset    int64 // byte offset inside the event record, when known
-	Message   string
+	Code     string
+	EventID  string
+	EventSeq int
+	Offset   int64 // byte offset inside the event record, when known
+	Message  string
 }
 
 func (e *Error) Error() string {
@@ -52,10 +52,10 @@ type Mapper struct {
 
 // Mapping is the resolved location of one event on the sample axis.
 type Mapping struct {
-	EventID      string
-	EventSeq     int
-	Time         Rational
-	Sample       int64
+	EventID  string
+	EventSeq int
+	Time     Rational
+	Sample   int64
 	// ErrorSamples is the signed residual (sample - time*rate) in
 	// fractional samples, expressed as an exact fraction.
 	ErrorSamples Rational

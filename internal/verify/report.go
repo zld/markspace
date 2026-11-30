@@ -33,10 +33,10 @@ type Item struct {
 
 // Report aggregates verified items and a stable overall summary.
 type Report struct {
-	SampleID   string `json:"sample_id"`
-	Items      []Item `json:"items"`
-	Checked    int    `json:"checked"`
-	Failures   int    `json:"failures"`
+	SampleID string `json:"sample_id"`
+	Items    []Item `json:"items"`
+	Checked  int    `json:"checked"`
+	Failures int    `json:"failures"`
 	// EventMappings is the number of event-to-sample mappings, which
 	// must equal the number of input events for a healthy sample.
 	EventMappings int    `json:"event_mappings"`
