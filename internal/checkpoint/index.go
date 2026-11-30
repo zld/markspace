@@ -306,3 +306,99 @@ func (i *Index) Digest() string {
 func (e Entry) String() string {
 	return fmt.Sprintf("fragment=%d result=%s", e.Fragment, e.ResultHashHex())
 }
+
+// Replace atomically replaces a committed block with new content. The index
+// is rewritten to a temporary file in the same directory, verified by
+// reopening it, then renamed over the original, so a crash leaves either the
+// old or the new index, never a mix.
+func (i *Index) Replace(fragment int, result []byte) error {
+	if fragment < 0 {
+		return core.NewError(core.CodeParamInvalid, core.PhaseCheckpoint,
+			"fragment ordinal %d is negative", fragment)
+	}
+	if len(result) > MaxResult {
+		return core.NewError(core.CodeParamInvalid, core.PhaseCheckpoint,
+			"fragment %d result of %d bytes exceeds the %d-byte block limit", fragment, len(result), MaxResult)
+	}
+	if _, ok := i.entries[fragment]; !ok {
+		return i.Put(fragment, result)
+	}
+	if err := os.MkdirAll(filepath.Dir(i.path), 0o755); err != nil {
+		return core.Wrap(core.CodeIO, core.PhaseCheckpoint, err, "create index directory")
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(i.path), ".index-*.tmp")
+	if err != nil {
+		return core.Wrap(core.CodeIO, core.PhaseCheckpoint, err, "create temporary index")
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(Magic[:]); err != nil {
+		tmp.Close()
+		return core.Wrap(core.CodeIO, core.PhaseCheckpoint, err, "write temporary header")
+	}
+	var v [4]byte
+	binary.BigEndian.PutUint16(v[:2], FormatVersion)
+	if _, err := tmp.Write(v[:]); err != nil {
+		tmp.Close()
+		return core.Wrap(core.CodeIO, core.PhaseCheckpoint, err, "write temporary version")
+	}
+	next := make(map[int]Entry, len(i.entries))
+	for k, e := range i.entries {
+		next[k] = e
+	}
+	next[fragment] = Entry{Fragment: fragment}
+	resultHash := sha256.Sum256(result)
+	next[fragment] = Entry{Fragment: fragment, ResultHash: resultHash, Result: append([]byte(nil), result...)}
+	frags := make([]int, 0, len(next))
+	for k := range next {
+		frags = append(frags, k)
+	}
+	sort.Ints(frags)
+	for _, k := range frags {
+		e := next[k]
+		sum := sha256.Sum256(e.Result)
+		var block bytes.Buffer
+		var ord [4]byte
+		binary.BigEndian.PutUint32(ord[:], uint32(k))
+		block.Write(ord[:])
+		block.Write(sum[:])
+		var l [4]byte
+		binary.BigEndian.PutUint32(l[:], uint32(len(e.Result)))
+		block.Write(l[:])
+		block.Write(e.Result)
+		csum := blockChecksum(k, sum, e.Result)
+		block.Write(csum[:])
+		if _, err := tmp.Write(block.Bytes()); err != nil {
+			tmp.Close()
+			return core.Wrap(core.CodeIO, core.PhaseCheckpoint, err, "write temporary block %d", k)
+		}
+		next[k] = Entry{Fragment: k, ResultHash: sum, Result: e.Result, Checksum: csum}
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return core.Wrap(core.CodeIO, core.PhaseCheckpoint, err, "sync temporary index")
+	}
+	if err := tmp.Close(); err != nil {
+		return core.Wrap(core.CodeIO, core.PhaseCheckpoint, err, "close temporary index")
+	}
+	if err := verifyFile(tmpName); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, i.path); err != nil {
+		return core.Wrap(core.CodeIO, core.PhaseCheckpoint, err, "replace index atomically")
+	}
+	i.entries = next
+	i.order = frags
+	return nil
+}
+
+// verifyFile reopens path and confirms every block validates.
+func verifyFile(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return core.Wrap(core.CodeIO, core.PhaseCheckpoint, err, "reopen temporary index")
+	}
+	defer f.Close()
+	probe := &Index{path: path, entries: make(map[int]Entry)}
+	return probe.load(f)
+}

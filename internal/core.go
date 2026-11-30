@@ -38,6 +38,7 @@ const (
 	CodeKeyframeMissing       Code = "KEYFRAME_MISSING"
 	CodeConstraintUnsatisfied Code = "CONSTRAINT_UNSATISFIED"
 	CodeIntegrityMismatch     Code = "INTEGRITY_MISMATCH"
+	CodeBatch                 Code = "BATCH_ERROR"
 )
 
 // Phase names the processing stage that produced an error or finding.
