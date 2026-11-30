@@ -114,6 +114,11 @@ func (c *Checkpoint) Invalidate(changed []string, downstream map[string][]string
 // ReusableCount is the number of completed nodes currently recorded.
 func (c *Checkpoint) ReusableCount() int { return len(c.State.Completed) }
 
+// AssetDir is the output directory paired with this checkpoint file.
+func (c *Checkpoint) AssetDir() string {
+	return filepath.Join(filepath.Dir(c.path), "assets")
+}
+
 func (c *Checkpoint) persist() error {
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {
 		return fault.As(err).At(fault.Location{Component: "checkpoint"})
