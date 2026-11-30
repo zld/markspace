@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"hash/crc32"
-	"io"
 	"testing"
 
 	"mediad/internal/model"
@@ -81,7 +80,7 @@ func TestTruncatedAndBadCRC(t *testing.T) {
 
 func TestFramingErrors(t *testing.T) {
 	cases := map[string][]byte{
-		"bad magic":    []byte("XXXX") + make([]byte, 12),
+		"bad magic":    append([]byte("XXXX"), make([]byte, 12)...),
 		"short header": frameMagic[:],
 		"oversized":    append(append(frameMagic[:], be(0)...), be(model.MaxRecordBytes+1)...),
 		"bad declared": frame(FlagTruncated, []byte("zz"), 1, nil), // declared < actual
@@ -103,15 +102,19 @@ func TestFramingErrors(t *testing.T) {
 func TestEmptyStream(t *testing.T) {
 	recs, err := ReadAll(bytes.NewReader(nil))
 	if err != nil || len(recs) != 0 {
-		t.Fatalf("empty stream: recs=%d err=%v", recs, err)
+		t.Fatalf("empty stream: recs=%d err=%v", len(recs), err)
 	}
 }
 
 func TestEOFInPayload(t *testing.T) {
 	good := frame(0, []byte("abc"), 0, nil)
 	_, err := ReadAll(bytes.NewReader(good[:len(good)-3]))
-	if !errors.Is(err, io.ErrUnexpectedEOF) {
-		t.Fatalf("want UnexpectedEOF, got %v", err)
+	if !errors.Is(err, ErrUnexpectedEOF) {
+		t.Fatalf("want ErrUnexpectedEOF sentinel, got %v", err)
+	}
+	var se *model.Error
+	if !errors.As(err, &se) || se.Stage != model.StageIngest {
+		t.Fatalf("want structured ingest error, got %T %v", err, err)
 	}
 }
 

@@ -69,6 +69,17 @@ func (rd *Reader) readFull(n int) ([]byte, error) {
 	return buf, nil
 }
 
+// truncated wraps any read failure after a frame started as a structured
+// truncated-frame error, including a plain EOF (the magic already committed
+// us to another frame, so a clean end of stream is impossible here). The
+// cause is intentionally the ErrUnexpectedEOF sentinel rather than the raw
+// read error, so the result never satisfies errors.Is(io.EOF) and cannot be
+// mistaken for a clean end of stream.
+func (rd *Reader) truncated(start int64, err error) error {
+	return model.NewOffsetError(model.StageIngest, start,
+		ErrUnexpectedEOF.Error()+": "+err.Error(), ErrUnexpectedEOF)
+}
+
 // Next returns the next record or io.EOF at a clean end of stream.
 func (rd *Reader) Next() (*Record, error) {
 	start := rd.offset
@@ -90,7 +101,7 @@ func (rd *Reader) Next() (*Record, error) {
 
 	head, err := rd.readFull(8)
 	if err != nil {
-		return nil, model.NewOffsetError(model.StageIngest, start, ErrUnexpectedEOF.Error(), err)
+		return nil, rd.truncated(start, err)
 	}
 	rd.offset += 8
 	flags := binary.BigEndian.Uint32(head[0:4])
@@ -103,7 +114,7 @@ func (rd *Reader) Next() (*Record, error) {
 	if flags&FlagTruncated != 0 {
 		db, err := rd.readFull(4)
 		if err != nil {
-			return nil, model.NewOffsetError(model.StageIngest, start, ErrUnexpectedEOF.Error(), err)
+			return nil, rd.truncated(start, err)
 		}
 		rd.offset += 4
 		declared = binary.BigEndian.Uint32(db)
@@ -114,12 +125,12 @@ func (rd *Reader) Next() (*Record, error) {
 
 	payload, err := rd.readFull(int(actual))
 	if err != nil {
-		return nil, model.NewOffsetError(model.StageIngest, start, ErrUnexpectedEOF.Error(), err)
+		return nil, rd.truncated(start, err)
 	}
 	rd.offset += int64(actual)
 	crcBuf, err := rd.readFull(4)
 	if err != nil {
-		return nil, model.NewOffsetError(model.StageIngest, start, ErrUnexpectedEOF.Error(), err)
+		return nil, rd.truncated(start, err)
 	}
 	rd.offset += 4
 	carried := binary.BigEndian.Uint32(crcBuf)
