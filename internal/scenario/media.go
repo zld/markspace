@@ -561,10 +561,8 @@ func (r *run) loss() error {
 		return r.fail(err)
 	}
 	offsets := make(map[uint16]int64, len(stream.Packets))
-	payloads := make(map[uint16][]byte, len(stream.Packets))
 	for _, p := range stream.Packets {
 		offsets[p.Seq] = p.Offset
-		payloads[p.Seq] = p.Payload
 	}
 	delivered := make([]fixture.RTPPacket, 0, len(onDisk))
 	for _, p := range onDisk {
@@ -576,30 +574,58 @@ func (r *run) loss() error {
 	missing := stream.MissingSeqs()
 	r.res.Packets = len(delivered)
 	r.res.MissingPackets = len(missing)
-	win, err := rtp.New("audio:64k", clock.Canonical, 48000, 1000, rtp.DefaultLimits())
+	// The recovery copies model a retransmit channel: each removed packet is
+	// available a short, fixed number of packets after its neighbours. The
+	// window uses a wide reorder depth so every delayed retransmit still
+	// lands before the hole is forced out; a recovery that arrived later
+	// than the depth would be counted as unrecovered.
+	lim := rtp.DefaultLimits()
+	lim.ReorderDepth = 64
+	win, err := rtp.New("audio:64k", clock.Canonical, 48000, 1000, lim)
 	if err != nil {
 		return r.fail(err)
 	}
 	if err := win.SetPacketPeriod(20); err != nil {
 		return r.fail(err)
 	}
-	for _, p := range delivered {
-		if err := win.Push(toRTP(p)); err != nil {
-			return r.fail(err)
-		}
+	// Build a merged arrival order: delivered packets in shuffled wire order,
+	// with each removal's retransmit slotted 8 sequence steps after its own
+	// position.
+	type arrival struct {
+		seq uint16
+		pkt rtp.Packet
 	}
-	// Recovery copies arrive as a second, complete stream, fed before the
-	// final flush. A copy whose position has already been forced past by
-	// the window counts as unrecovered rather than being silently accepted.
+	recovery := make(map[uint16]rtp.Packet)
 	for _, p := range stream.Packets {
-		if p.Delivered {
-			continue
-		}
-		if err := win.Push(toRTP(p)); err != nil {
-			return r.fail(err)
+		if !p.Delivered {
+			recovery[p.Seq] = toRTP(p)
 		}
 	}
-	out, _ := win.Flush()
+	var arrivals []arrival
+	for _, p := range delivered {
+		arrivals = append(arrivals, arrival{seq: p.Seq, pkt: toRTP(p)})
+		// Emit any retransmit whose delay has elapsed relative to this
+		// packet's sequence.
+		for rs, rp := range recovery {
+			if int16(p.Seq-rs) >= 8 {
+				arrivals = append(arrivals, arrival{seq: rs, pkt: rp})
+				delete(recovery, rs)
+			}
+		}
+	}
+	for rs, rp := range recovery {
+		arrivals = append(arrivals, arrival{seq: rs, pkt: rp})
+	}
+	out := make([]rtp.Packet, 0, len(stream.Packets))
+	for _, a := range arrivals {
+		if err := win.Push(a.pkt); err != nil {
+			return r.fail(err)
+		}
+		done, _ := win.Drain(false)
+		out = append(out, done...)
+	}
+	tail, _ := win.Flush()
+	out = append(out, tail...)
 	emitted := make(map[uint16]struct{}, len(out))
 	for _, p := range out {
 		emitted[p.Seq] = struct{}{}
