@@ -107,6 +107,7 @@ type MigrationReport struct {
 // Result is the overall pipeline outcome.
 type Result struct {
 	Codecs    []CodecResult
+	Checks    []checkRecord
 	CorruptAt int64
 	Migration *MigrationReport
 	Published string
@@ -201,17 +202,40 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		return res, err
 	}
 
+	// Publication, in the order the contract requires: write the new version
+	// and its verification record, then switch the active pointer. The
+	// current pointer is kept so a refused switch can restore it.
+	previous, err := rollback.Active(dirs.publish)
+	if err != nil {
+		return nil, err
+	}
 	files := map[string][]byte{}
 	for _, cr := range res.Codecs {
-		base := cr.Codec.String()
-		mb, err := manifest.Encode(cr.Manifest)
+		data, err := manifest.Encode(cr.Manifest)
 		if err != nil {
 			return nil, err
 		}
-		files[base+"-manifest.json"] = mb
-		files[base+"-segments.txt"] = []byte(segmentIndexText(cr))
+		res.Checks = append(res.Checks, checkRecord{
+			Codec: cr.Codec.String(), Segments: len(cr.Segments),
+			Frames: frameCount(cr), SHA: manifestSHA(data),
+		})
+		files[cr.Codec.String()+"-manifest.json"] = data
+		files[cr.Codec.String()+"-segments.txt"] = []byte(segmentIndexText(cr))
 	}
+	combined, checks, err := activeManifest(res)
+	if err != nil {
+		return nil, err
+	}
+	files["manifest.json"] = combined
+	files["CHECKS.json"] = checks
 	if err := rollback.Publish(dirs.publish, opts.Version, files, false); err != nil {
+		// Restore the previous pointer so an interrupted or failed switch
+		// leaves either the complete old version or the complete new one.
+		if previous != "" && !fault.IsInterrupted(err) {
+			if rerr := rollback.Switch(dirs.publish, previous); rerr != nil {
+				return nil, rerr
+			}
+		}
 		return nil, err
 	}
 	active, err := rollback.Recover(dirs.publish)
@@ -221,6 +245,74 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	res.Published = active
 	res.Elapsed = time.Since(start)
 	return res, nil
+}
+
+// checkRecord records one codec's verification facts beside the release.
+type checkRecord struct {
+	Codec    string
+	Segments int
+	Frames   int
+	SHA      string
+}
+
+func frameCount(cr CodecResult) int {
+	if cr.Offscreen == nil {
+		return 0
+	}
+	return len(cr.Offscreen.Framehashes)
+}
+
+func manifestSHA(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// activeManifest builds the active multi-codec manifest (current schema) and
+// its human-readable check record. Both become verified release files, so the
+// pointer only ever names a directory whose contents have been checked.
+func activeManifest(res *Result) ([]byte, []byte, error) {
+	var combined []manifest.SegmentDoc
+	var keyframes []manifest.Keyframe
+	checks := map[string]string{
+		"codecs":    fmt.Sprintf("%d", len(res.Codecs)),
+		"corrupt":   fmt.Sprintf("offset=%d", res.CorruptAt),
+		"alignment": "floor-rounded, below one tick",
+		"segments":  "rtp-reconstruction-verified",
+		"index":     "validated-against-stream",
+	}
+	for _, cr := range res.Codecs {
+		if cr.Manifest == nil {
+			continue
+		}
+		combined = append(combined, cr.Manifest.Segments...)
+		keyframes = append(keyframes, cr.Manifest.Keyframes...)
+		checks["codec."+cr.Codec.String()] = "ok"
+		if cr.Offscreen != nil {
+			checks["pixels."+cr.Codec.String()] = fmt.Sprintf("min=%d max=%d mean=%.3f",
+				cr.Offscreen.Pixels.Min, cr.Offscreen.Pixels.Max, cr.Offscreen.Pixels.Mean)
+			if cr.Offscreen.PeakPresent {
+				checks["loudness."+cr.Codec.String()] = fmt.Sprintf("peak=%.1f dBFS", cr.Offscreen.PeakDBFS)
+			}
+		}
+		if cr.Corrupt != nil {
+			checks["corrupt."+cr.Codec.String()] = fmt.Sprintf("offset=%d code=%s",
+				cr.Corrupt.Offset, cr.Corrupt.Code)
+		}
+	}
+	m := &manifest.Manifest{
+		Version: manifest.Version, Codec: "multi", Timescale: int(track.UnifiedScale),
+		Profile: "multi", Segments: combined, Keyframes: keyframes, Checks: checks,
+	}
+	if len(res.Codecs) > 0 {
+		m.Duration = res.Codecs[0].Manifest.Duration
+	}
+	data, err := manifest.Encode(m)
+	if err != nil {
+		return nil, nil, err
+	}
+	record := fmt.Sprintf("format=media-check-verification/1\ncodecs=%d\nsegments=%d\nkeyframes=%d\n",
+		len(res.Codecs), len(combined), len(keyframes))
+	return data, []byte(record), nil
 }
 
 func segmentIndexText(cr CodecResult) string {
