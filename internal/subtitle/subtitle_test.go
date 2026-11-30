@@ -222,3 +222,30 @@ func TestExactTickConversion(t *testing.T) {
 		t.Fatalf("ticks %d..%d", cues[0].Start, cues[0].End)
 	}
 }
+
+func TestSRTAdjacentCuesDoNotOverlap(t *testing.T) {
+	// cue1 ends exactly where cue2 starts; that is not an overlap.
+	src := "1\n00:00:00,000 --> 00:00:01,000\nA\n\n2\n00:00:01,000 --> 00:00:02,000\nB\n"
+	if _, err := ParseSRT(clock.Canonical, strings.NewReader(src), DefaultLimits()); err != nil {
+		t.Fatalf("adjacent cues should not overlap: %v", err)
+	}
+}
+
+func TestSRTZeroDurationAllowed(t *testing.T) {
+	// End == start is a zero-length cue, not a negative duration.
+	src := "1\n00:00:01,000 --> 00:00:01,000\nZero\n"
+	if _, err := ParseSRT(clock.Canonical, strings.NewReader(src), DefaultLimits()); err != nil {
+		t.Fatalf("zero-duration cue should parse: %v", err)
+	}
+}
+
+func TestVTTIdentifierLine(t *testing.T) {
+	src := "WEBVTT\n\ncue-1\n00:00:01.000 --> 00:00:02.000\nText\n"
+	cues, err := ParseVTT(clock.Canonical, strings.NewReader(src), DefaultLimits())
+	if err != nil {
+		t.Fatalf("err=%v", err)
+	}
+	if len(cues) != 1 || cues[0].Text != "Text" {
+		t.Fatalf("cues=%v", cues)
+	}
+}
