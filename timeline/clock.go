@@ -318,14 +318,22 @@ func EpochCandidate(ref uint64, ts uint32) uint64 {
 func epochCandidate(ref, ts, span uint64) uint64 {
 	mask := span - 1
 	base := ref &^ mask
-	cand := base | (ts & mask)
-	half := int64(span / 2)
-	diff := int64(ts&mask) - int64(ref-base)
+	off := ref - base // ref's offset inside its epoch, in [0, span)
+	low := ts & mask  // new value's offset, in [0, span)
+	cand := base | low
+	half := span / 2
+	// Choose the epoch by the signed offset difference, computed without
+	// int64 casts: 32-bit spans near 2^32 overflow an int64, and subtracting
+	// span from a candidate in epoch 0 underflows uint64.
 	switch {
-	case diff < -half:
+	case off < half && low > off+half:
+		// The new value is "just below" ref across a rollover.
+		if cand >= span {
+			cand -= span
+		}
+	case low+half < off:
+		// The new value is "just above" ref in the previous epoch.
 		cand += span
-	case diff > half:
-		cand -= span
 	}
 	return cand
 }

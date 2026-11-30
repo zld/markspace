@@ -169,3 +169,23 @@ func TestUnwrap16BitSequenceNumbers(t *testing.T) {
 		t.Fatalf("extended 16-bit seq %d", last)
 	}
 }
+
+func TestEpochCandidateBoundaries(t *testing.T) {
+	cases := []struct {
+		ref  uint64
+		ts   uint32
+		want uint64
+	}{
+		{0, 0, 0},
+		{5, 0xFFFFFFFF, 0xFFFFFFFF},  // just below zero: stay in epoch 0
+		{0xFFFFFFFF, 0, 0x100000000}, // just past the rollover: next epoch
+		{0x80000000, 0x80000000, 0x80000000},
+		{0x100000005, 0xFFFFFFFE, 0xFFFFFFFE}, // back across the first rollover
+		{0x100000005, 1, 0x100000001},
+	}
+	for _, c := range cases {
+		if got := EpochCandidate(c.ref, c.ts); got != c.want {
+			t.Errorf("ref=%#x ts=%#x: got %#x want %#x", c.ref, c.ts, got, c.want)
+		}
+	}
+}

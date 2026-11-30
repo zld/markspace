@@ -61,7 +61,7 @@ func Generate(dir string, seed int64, loss float64, specs []Spec) (Corpus, error
 		}
 		built := fixture.BuildRepresentation(fixture.TrackSpec{
 			Handler: "vide", TrackID: 1, Timescale: 90000, FrameDur: 3000,
-			Frames: frames, FragFrames: 2, KeyEvery: key, Title: s.Name,
+			Frames: frames, FragFrames: 1, KeyEvery: key, Title: s.Name,
 			FrameOffset: s.FrameOffset,
 		}, rng)
 		data := built.Data
@@ -247,18 +247,18 @@ func Replacement(path string) error {
 	return os.WriteFile(path, out, 0o644)
 }
 
-// DefaultSpecs is the demo's programme layout: two renditions of the same
-// 2.4s clip. The 720p rendition starts one frame late (33.3ms), which the
-// alignment step must absorb without moving any cut by more than one frame.
-// Timed metadata is emitted on the reference rendition with one duplicate
-// carriage and one truncated-looking payload handled by the corrupt set.
+// DefaultSpecs is the demo's programme layout: two renditions of the same 4s
+// clip, one fragment per frame so the batch spans several chunks even at the
+// default chunk size. The 720p rendition starts one frame late (33.3ms), which
+// the alignment step must absorb without moving any cut by more than one
+// frame. Timed metadata is emitted on the reference rendition.
 func DefaultSpecs() []Spec {
 	events := []fixture.EmsgEvent{
 		{Timescale: 90000, Start: 9000, Duration: 3000, Scheme: "urn:mpeg:dash:event:2012", Value: "1", Message: []byte("cue:chapter-1")},
 		{Timescale: 90000, Start: 90000, Duration: 3000, Scheme: "urn:mpeg:dash:event:2012", Value: "1", Message: []byte("cue:chapter-2")},
 	}
 	return []Spec{
-		{Name: "r360.mp4", Frames: 12, Key: 1, Emsgs: events},
-		{Name: "r720.mp4", Frames: 12, Key: 1, FrameOffset: 1},
+		{Name: "r360.mp4", Frames: 120, Key: 1, Emsgs: events},
+		{Name: "r720.mp4", Frames: 120, Key: 1, FrameOffset: 1},
 	}
 }

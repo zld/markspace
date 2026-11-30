@@ -138,7 +138,10 @@ func Run(cfg JobConfig, store *index.Store, cp *index.Checkpoint, cache *index.C
 		}
 		res.Latencies = append(res.Latencies, float64(cfg.Now().Sub(t0).Microseconds())/1000.0)
 		res.Committed = idx + 1
-		if cfg.StopAfterChunks > 0 && res.Committed >= cfg.StopAfterChunks && hi < len(rows) {
+		// Stop on the requested boundary even when it is the last chunk: the
+		// flag exists to simulate an interruption at a fixed commit point, and
+		// a resume from a complete log must still produce the same manifest.
+		if cfg.StopAfterChunks > 0 && res.Committed >= cfg.StopAfterChunks {
 			res.Stopped = true
 			return res, ErrStopped{Committed: res.Committed}
 		}
