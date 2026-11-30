@@ -1,0 +1,14 @@
+# Compiled binaries
+/trace
+/cmd/trace/trace
+*.exe
+*.test
+*.out
+
+# Go workspace/cache
+/vendor/
+
+# Editor/OS noise
+.DS_Store
+.idea/
+.vscode/
