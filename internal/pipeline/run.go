@@ -130,6 +130,12 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	if len(opts.Codecs) == 0 {
 		return nil, fault.New(fault.CodeUsage, fault.OffsetUnknown, "no codecs")
 	}
+	// Normalize aliases (avc, hevc) so fixture names and outputs are canonical.
+	var err error
+	opts.Codecs, err = canonicalCodecs(opts.Codecs)
+	if err != nil {
+		return nil, err
+	}
 	if opts.CorruptAt < 0 {
 		opts.CorruptAt = 37
 	}
@@ -313,6 +319,28 @@ func activeManifest(res *Result) ([]byte, []byte, error) {
 	record := fmt.Sprintf("format=media-check-verification/1\ncodecs=%d\nsegments=%d\nkeyframes=%d\n",
 		len(res.Codecs), len(combined), len(keyframes))
 	return data, []byte(record), nil
+}
+
+// canonicalCodecs maps aliases to canonical names, rejects unsupported
+// codecs and drops duplicates while keeping the caller's order.
+func canonicalCodecs(names []string) ([]string, error) {
+	seen := make(map[string]bool, len(names))
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		kind, err := codec.ParseKind(name)
+		if err != nil {
+			return nil, err
+		}
+		canonical := kind.String()
+		if !seen[canonical] {
+			seen[canonical] = true
+			out = append(out, canonical)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fault.New(fault.CodeUsage, fault.OffsetUnknown, "no codecs selected")
+	}
+	return out, nil
 }
 
 func segmentIndexText(cr CodecResult) string {
@@ -835,7 +863,7 @@ func probeCorrupt(ctx context.Context, opts Options, dirs layout, kind codec.Kin
 		// bytes the decoder does not need). Nothing about the decoded result
 		// changed; reporting a changed frame would be false, so this is
 		// recorded as tolerated at the same offset.
-		rep.Code = fault.CodeStreamBadUnit
+		rep.Code = fault.CodeStreamInertByte
 		rep.Frame = -1
 		rep.Detail = fmt.Sprintf(
 			"byte at offset %d is semantically inert: no decoded frame differs", opts.CorruptAt)

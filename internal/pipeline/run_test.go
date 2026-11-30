@@ -323,3 +323,16 @@ func TestPublishWritesVerifiedRelease(t *testing.T) {
 		t.Fatalf("active=%q err=%v", active, err)
 	}
 }
+
+func TestCanonicalCodecs(t *testing.T) {
+	got, err := canonicalCodecs([]string{"avc", "h264", "hevc", "av1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "h264,h265,av1" {
+		t.Fatalf("got %v", got)
+	}
+	if _, err := canonicalCodecs([]string{"vp9"}); err == nil {
+		t.Fatal("expected unsupported codec error")
+	}
+}

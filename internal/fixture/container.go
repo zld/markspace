@@ -16,7 +16,7 @@ import (
 // boundaries of the raw stream, so sample boundaries and stream unit
 // boundaries are intentionally different granularities, which is the
 // correspondence the pipeline trains on real files.
-func writeContainer(c Codec, rawPath, outPath string) error {
+func writeContainer(cfg Config, c Codec, rawPath, outPath string) error {
 	raw, err := os.ReadFile(rawPath)
 	if err != nil {
 		return fault.Wrap(fault.CodeDecodeFailed, fault.OffsetUnknown, err, "read raw")
@@ -37,7 +37,8 @@ func writeContainer(c Codec, rawPath, outPath string) error {
 	// rounding and its bounded alignment error are exercised on the demo path
 	// rather than only in unit tests.
 	spec := container.BuildSpec{
-		Codec: kind, Timescale: 48000, Width: 96, Height: 54,
+		Codec: kind, Timescale: 48000,
+		Width: uint16(cfg.Width), Height: uint16(cfg.Height),
 		NALLength: 4, SampleDelta: 4810,
 	}
 	if kind == codec.AV1 {

@@ -74,7 +74,8 @@ func TestExitCodes(t *testing.T) {
 func TestStableCodesAreUnique(t *testing.T) {
 	codes := []Code{
 		CodeStreamEmpty, CodeStreamTruncated, CodeStreamBadHeader,
-		CodeStreamBadUnit, CodeStreamOversize, CodeCodecUnsupported,
+		CodeStreamBadUnit, CodeStreamOversize, CodeStreamInertByte,
+		CodeCodecUnsupported,
 		CodeIndexEmpty, CodeIndexBadHeader, CodeIndexOutOfRange,
 		CodeIndexNotKeyframe, CodeIndexNotMonotonic, CodeIndexDuplicate,
 		CodeContainerUnreadable, CodeContainerMissingBox, CodeContainerBadBox,

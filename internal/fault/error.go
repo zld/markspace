@@ -18,11 +18,14 @@ type Code string
 
 const (
 	// Stream parsing.
-	CodeStreamEmpty      Code = "E_STREAM_EMPTY"
-	CodeStreamTruncated  Code = "E_STREAM_TRUNCATED"
-	CodeStreamBadHeader  Code = "E_STREAM_BAD_HEADER"
-	CodeStreamBadUnit    Code = "E_STREAM_BAD_UNIT"
-	CodeStreamOversize   Code = "E_STREAM_OVERSIZE"
+	CodeStreamEmpty     Code = "E_STREAM_EMPTY"
+	CodeStreamTruncated Code = "E_STREAM_TRUNCATED"
+	CodeStreamBadHeader Code = "E_STREAM_BAD_HEADER"
+	CodeStreamBadUnit   Code = "E_STREAM_BAD_UNIT"
+	CodeStreamOversize  Code = "E_STREAM_OVERSIZE"
+	// CodeStreamInertByte marks a corrupted byte that parses and decodes to an
+	// identical result: the input changed, the output did not.
+	CodeStreamInertByte  Code = "E_STREAM_INERT_BYTE"
 	CodeCodecUnsupported Code = "E_CODEC_UNSUPPORTED"
 
 	// Keyframe index.

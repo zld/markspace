@@ -194,7 +194,7 @@ func generateOne(ctx context.Context, cfg Config, c Codec) (Source, error) {
 	// by an external muxer, so the container under test is the one this repo
 	// produces. A lossless audio track exercises loudness measurement.
 	mp4Path := filepath.Join(dir, mp4Name)
-	if err := writeContainer(c, src.Raw, mp4Path); err != nil {
+	if err := writeContainer(cfg, c, src.Raw, mp4Path); err != nil {
 		return src, err
 	}
 	src.MP4 = mp4Path
