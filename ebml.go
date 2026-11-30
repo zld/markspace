@@ -127,8 +127,27 @@ func ParseMediaLimit(data []byte, part string, maxElem int64) *ParseResult {
 		scale: DefaultTimecodeScaleNs, durs: map[uint64]int64{},
 	}
 	s.walk(0, int64(len(data)), 0, nil)
+	s.res.Anomalies = dedupeAnomalies(s.res.Anomalies)
 	SortAnomalies(s.res.Anomalies)
 	return s.res
+}
+
+// dedupeAnomalies removes exact repeats (same code, part, source, offset,
+// track and interval) so a single defect is reported once. Ordering is
+// canonical afterwards.
+func dedupeAnomalies(in []AnomalyError) []AnomalyError {
+	if len(in) < 2 {
+		return in
+	}
+	SortAnomalies(in)
+	out := in[:1]
+	for _, a := range in[1:] {
+		if sameAnomaly(out[len(out)-1], a) {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
 }
 
 type header struct {
@@ -271,15 +290,14 @@ func (s *scanner) walk(off, limit int64, depth int, cl *clusterCtx) {
 			} else if overrun {
 				childLimit = limit
 				truncated = true
-				code := CodeOutOfBounds
-				msg := fmt.Sprintf("element end %d exceeds file bound %d", end, limit)
-				if h.id == IDCluster {
-					code = CodeTruncatedBlock
-					msg = fmt.Sprintf("cluster end %d exceeds file bound %d", end, limit)
+				// A truncated cluster reports its own anomaly in
+				// finishCluster, with the block time interval attached, so
+				// this path stays silent for clusters to avoid duplicates.
+				if h.id != IDCluster {
+					a := s.anomaly(CodeOutOfBounds, off, fmt.Sprintf("element end %d exceeds file bound %d", end, limit))
+					a.Recoverable = false
+					s.res.Anomalies = append(s.res.Anomalies, *a)
 				}
-				a := s.anomaly(code, off, msg)
-				a.Recoverable = false
-				s.res.Anomalies = append(s.res.Anomalies, *a)
 			}
 			if h.id == IDCluster {
 				c := s.startCluster(off, h.dataStart, h.unknown)

@@ -21,7 +21,7 @@
     "missing_packets": 3,
     "missing_bursts": 1,
     "anomaly_intervals": 9,
-    "anomaly_count": 11,
+    "anomaly_count": 10,
     "restored_items": 256,
     "skipped_items": 7,
     "failed_items": 8,
@@ -465,19 +465,6 @@
       "message": "cluster 39 truncated; its blocks cannot be validated",
       "expected": "cluster payload through offset 11230",
       "actual": "input ends at 11230",
-      "recoverable": false
-    },
-    {
-      "code": "EBML_TRUNCATED_BLOCK",
-      "stage": "scan",
-      "part": "media",
-      "offset": 10980,
-      "interval": {
-        "start_ns": 6240000000,
-        "end_ns": 6400000000
-      },
-      "source": "media",
-      "message": "cluster end 11254 exceeds file bound 11230",
       "recoverable": false
     },
     {
