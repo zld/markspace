@@ -51,9 +51,11 @@ branch on the exit code.
 ### Flags
 
 - `--work DIR` — output directory for media, captures, index and reports.
-- `--inject LIST` — `all`, `none`, or a comma list of `reorder`,
+- `--inject LIST` — `all`, `media`, `none`, or a comma list of `reorder`,
   `duplicates`, `burst-loss`, `pcr-wrap`, `psi-crc`, `psi-version`,
-  `truncated`, `bandwidth`.
+  `truncated`, `bandwidth`, `corrupt-checkpoint`. `media` is every
+  media-level class without checkpoint damage; `corrupt-checkpoint` implies
+  the corruption flag and leaves a clean index damaged after the run.
 - `--checkpoint-every N` — input packets per checkpoint block (default 64).
 - `--resume` — trust verified checkpoints; recompute from the first damaged
   block.

@@ -36,7 +36,7 @@ grep -q "segment issues       0" "$WORK/clean.out" || fail "clean corpus had seg
 # 2. Full damaged run must exit 2 and name every injected class.
 note "damaged corpus (full run)"
 set +e
-"$BIN" demo --work "$WORK/damaged" --inject all --checkpoint-every 64 >"$WORK/damaged.out" 2>&1
+"$BIN" demo --work "$WORK/damaged" --inject media --checkpoint-every 64 >"$WORK/damaged.out" 2>&1
 rc=$?
 set -e
 [ "$rc" -eq 2 ] || fail "damaged corpus exited $rc, want 2"
@@ -56,7 +56,7 @@ json.dump({r["rendition"]: r["digest"] for r in full},
           open(f"{work}/full_digests.json", "w"))
 PY
 set +e
-"$BIN" demo --work "$WORK/damaged" --inject all --checkpoint-every 64 --resume >"$WORK/resumed.out" 2>&1
+"$BIN" demo --work "$WORK/damaged" --inject media --checkpoint-every 64 --resume >"$WORK/resumed.out" 2>&1
 rc=$?
 set -e
 [ "$rc" -eq 2 ] || fail "resumed run exited $rc, want 2"
@@ -97,11 +97,11 @@ PY
 #    The index is rebuilt cleanly in its own directory, then one committed
 #    block is damaged out of band, and the next resume must repair it.
 note "corrupted checkpoint recovery"
-"$BIN" demo --work "$WORK/corrupt" --inject all --checkpoint-every 64 --quiet >"$WORK/corrupt-seed.out" 2>&1 || true
-"$BIN" demo --work "$WORK/corrupt" --inject all --checkpoint-every 64 \
-    --resume --corrupt-checkpoint --quiet >"$WORK/corrupt.out" 2>&1 || true
+"$BIN" demo --work "$WORK/corrupt" --inject media --checkpoint-every 64 --quiet >"$WORK/corrupt-seed.out" 2>&1 || true
+"$BIN" demo --work "$WORK/corrupt" --inject media --checkpoint-every 64 \
+    --corrupt-checkpoint --quiet >"$WORK/corrupt.out" 2>&1 || true
 set +e
-"$BIN" demo --work "$WORK/corrupt" --inject all --checkpoint-every 64 \
+"$BIN" demo --work "$WORK/corrupt" --inject media --checkpoint-every 64 \
     --resume --quiet >"$WORK/recovered.out" 2>&1
 rc=$?
 set -e

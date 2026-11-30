@@ -110,6 +110,12 @@ func ParseInjections(s string) (Injections, error) {
 		return Injections{}, nil
 	case "all":
 		return All(), nil
+	case "media":
+		// Every media-level class, but not checkpoint damage, which the
+		// demo applies with its own flag.
+		in := All()
+		in.CorruptCheck = false
+		return in, nil
 	}
 	var in Injections
 	for _, part := range splitList(s) {
