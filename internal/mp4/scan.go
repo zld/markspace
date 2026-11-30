@@ -218,6 +218,34 @@ func Scan(r io.ReadSeeker, tb clock.Timebase, lim Limits) (*Timeline, error) {
 	if list.Err() != nil {
 		return nil, list.Err()
 	}
+	// Progressive samples must point inside an mdat. A sample whose offset
+	// or extent falls outside every mdat would describe bytes that are not
+	// media, so it is a structural error rather than a usable frame.
+	var mdats [][2]int64
+	for _, bi := range top {
+		if bi.typ == "mdat" {
+			mdats = append(mdats, [2]int64{bi.off + bi.header, bi.off + bi.size})
+		}
+	}
+	if !tl.Fragmented && len(mdats) > 0 {
+		for i := range tl.Tracks {
+			for _, s := range tl.Tracks[i].Samples {
+				if s.Offset < 0 {
+					continue
+				}
+				if !withinAny(mdats, s.Offset, int64(s.Size)) {
+					list.Add(mserr.New(mserr.InvalidSample, "mp4.scan",
+						"track %s sample %d at %d+%d lies outside every mdat",
+						tl.Tracks[i].Name, s.Number, s.Offset, s.Size).
+						WithTrack(tl.Tracks[i].Name).WithByte(s.Offset))
+					break
+				}
+			}
+		}
+	}
+	if list.Err() != nil {
+		return nil, list.Err()
+	}
 	// Re-read the final track slices (append in scanMoofInto updated them).
 	tl.Tracks = tl.Tracks[:0]
 	for _, t := range orderTracks(trackIndex) {
@@ -331,6 +359,20 @@ func readTopLevel(r io.ReadSeeker, size int64, lim Limits) ([]box, error) {
 		off += boxSize
 	}
 	return out, nil
+}
+
+// withinAny reports whether [off, off+size) lies inside any of the ranges.
+func withinAny(ranges [][2]int64, off, size int64) bool {
+	if size < 0 {
+		return false
+	}
+	end := off + size
+	for _, r := range ranges {
+		if off >= r[0] && end <= r[1] {
+			return true
+		}
+	}
+	return false
 }
 
 func be32(b []byte) uint32 {

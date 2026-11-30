@@ -335,3 +335,24 @@ func TestScanEnforcesSampleLimit(t *testing.T) {
 		t.Fatalf("expected OutOfBounds, got %v", err)
 	}
 }
+
+func TestScanRejectsSampleOutsideMdat(t *testing.T) {
+	// A chunk offset pointing outside every mdat describes non-media bytes;
+	// the scanner must reject it rather than fabricating a frame.
+	data, err := fixture.GenerateMP4(fixture.MP4Options{
+		Tracks: []fixture.TrackSpec{videoSpec(5)}, Seed: 1, StartWithMoov: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx := bytes.Index(data, []byte("stco"))
+	if idx < 0 {
+		t.Fatal("fixture has no stco box")
+	}
+	// stco payload: version/flags(4), entry_count(4), first chunk offset(4).
+	p := idx + 4 + 8
+	binary.BigEndian.PutUint32(data[p:], 10)
+	if _, err := scanBytes(t, data); !mserr.HasCode(err, mserr.InvalidSample) {
+		t.Fatalf("expected InvalidSample, got %v", err)
+	}
+}
