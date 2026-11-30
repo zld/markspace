@@ -1,0 +1,4 @@
+/media-check
+/dist/
+*.test
+/tmp/
