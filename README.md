@@ -18,6 +18,11 @@ bash scripts/accept.sh  # 端到端验收（含退出码与续跑一致性）
 - `github.com/abema/go-mp4 v1.7.4`：MP4/MOV box 与样本表
 - `github.com/pion/rtp v1.10.6`：RTP 包头解析
 
+> 工具链说明：`pion/rtp v1.10.6` 的 go.mod 声明 `go 1.24.0`，因此该依赖
+> 实际要求 Go ≥ 1.24 的工具链；用真正的 1.23.x 构建会被 Go 工具链拒绝
+> （`requires go >= 1.24.0`）。本仓库代码本身不使用 1.24 专属语法，
+> `go.mod` 的 `go 1.24.0` 指令是为满足该依赖而由工具链写入的。
+
 ## 命令
 
 ```sh
