@@ -343,6 +343,19 @@ func (r *RNG) Next() uint64 {
 // Float returns a value in [0,1).
 func (r *RNG) Float() float64 { return float64(r.Next()>>11) / float64(1<<53) }
 
+// Perm returns a deterministic permutation of [0,n).
+func (r *RNG) Perm(n int) []int {
+	out := make([]int, n)
+	for i := range out {
+		out[i] = i
+	}
+	for i := n - 1; i > 0; i-- {
+		j := int(r.Next() % uint64(i+1))
+		out[i], out[j] = out[j], out[i]
+	}
+	return out
+}
+
 // IntN returns a value in [0,n), or 0 for n<=0.
 func (r *RNG) IntN(n int) int {
 	if n <= 0 {

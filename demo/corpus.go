@@ -106,9 +106,15 @@ func writeCapture(dir string, seed int64, loss float64) (string, error) {
 
 	dropped := map[int]bool{}
 	if loss > 0 {
-		n := int(float64(total) * loss)
+		// Sample an exact count without replacement so the configured loss
+		// fraction is what is actually dropped, including at 1.0.
+		n := int(float64(total)*loss + 0.5)
+		if n > total {
+			n = total
+		}
+		perm := rng.Perm(total)
 		for i := 0; i < n; i++ {
-			dropped[rng.IntN(total)] = true
+			dropped[perm[i]] = true
 		}
 	}
 	makePkt := func(seq int) []byte {
@@ -136,12 +142,18 @@ func writeCapture(dir string, seed int64, loss float64) (string, error) {
 			droppedList = append(droppedList, i)
 		}
 	}
-	// The retransmit cache holds every loss but one, mirroring a healthy
-	// RTX path: one loss is never repaired. The rest are retransmitted
-	// promptly (RFC 4588 style). The single permanent loss keeps the
-	// detection path exercised without inflating the failure rate.
+	// This models a healthy RTX path: nearly every wire loss is retransmitted
+	// promptly and lands inside the reorder window (RFC 4588 style). Exactly
+	// one loss is never repaired, so the unrecoverable path is exercised. The
+	// permanent loss is chosen from the middle of the dropped set, never the
+	// first or last sequence, so it always falls inside the scanned range and
+	// cannot hide past the stream's high-water mark.
+	permanent := -1
+	if len(droppedList) > 0 {
+		permanent = len(droppedList) / 2
+	}
 	retransmitDelay := func(k int) int {
-		if k == len(droppedList)-1 {
+		if k == permanent {
 			return -1 // never arrives
 		}
 		return 2 + k%7 // inside the window

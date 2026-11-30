@@ -148,16 +148,6 @@ func splitBoxes(img []byte, base int64, path string, issues *timeline.Issues) []
 	return out
 }
 
-// child returns the first child of the given type.
-func child(b box, typ string) (box, bool) {
-	for _, c := range splitBoxes(b.Payload, b.Off+b.Hdr, "", &timeline.Issues{}) {
-		if c.Type == typ {
-			return c, true
-		}
-	}
-	return box{}, false
-}
-
 func unmarshalBox(b box, dst mp4.IBox) error {
 	if len(b.Payload) == 0 {
 		return fmt.Errorf("box %q at %d has no payload", b.Type, b.Off)
