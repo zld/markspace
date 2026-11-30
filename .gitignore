@@ -1,0 +1,10 @@
+# local pipeline/index/checkpoint/output artifacts
+/state/
+/output/
+continuity-index.json
+continuity-checkpoint.json
+
+# test and build artifacts
+*.out
+*.test
+/continuity
