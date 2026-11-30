@@ -38,6 +38,9 @@ them, and print per-scenario reports plus a bundle digest:
 go run ./cmd/archive demo --seed 7 --budget 4096
 ```
 
+The default `demo` runs all three scenarios. Use `--scenario normal`,
+`--scenario faults`, or `--scenario tight` to run one.
+
 Each scenario prints:
 
 - input byte counts (media, RTP, total)
