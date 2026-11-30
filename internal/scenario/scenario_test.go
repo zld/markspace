@@ -432,3 +432,39 @@ func TestResumeRejectsChangedPlan(t *testing.T) {
 		t.Fatalf("expected CheckpointInvalid, got %v", err)
 	}
 }
+
+func TestManifestSourcesMatchFiles(t *testing.T) {
+	// Every source digest recorded in the manifest must equal the SHA-256 of
+	// the file it names, and every source file must exist.
+	dir := t.TempDir()
+	if _, err := Demo(Options{Seed: 7, OutDir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "align", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Sources []struct {
+			Role   string `json:"role"`
+			Name   string `json:"name"`
+			Digest string `json:"digest"`
+			Bytes  int64  `json:"bytes"`
+		} `json:"sources"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Sources) == 0 {
+		t.Fatal("manifest has no sources")
+	}
+	for _, s := range doc.Sources {
+		data, err := os.ReadFile(filepath.Join(dir, "align", s.Role))
+		if err != nil {
+			t.Fatalf("source file %s: %v", s.Role, err)
+		}
+		if digestBytes(data) != s.Digest || int64(len(data)) != s.Bytes {
+			t.Fatalf("source %s digest/size mismatch", s.Role)
+		}
+	}
+}
