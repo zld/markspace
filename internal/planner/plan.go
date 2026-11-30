@@ -105,6 +105,17 @@ func whyInfeasible(cands []Candidate, budget int64, gate QualityGate) string {
 	}
 }
 
+// Delivery profile cost constants. The worker pool must reproduce exactly
+// these numbers so the planner budget and produced output bytes agree.
+const (
+	HeaderCompact  int64 = 16
+	HeaderBalanced int64 = 32
+	HeaderFull     int64 = 64
+	EntryCompact   int64 = 4
+	EntryBalanced  int64 = 6
+	EntryFull      int64 = 8
+)
+
 // CandidatesFromState derives the parameter sets for one rebuild. The three
 // delivery profiles trade delivery bytes against retained fidelity. The
 // budget constrains the marginal delivery cost (per-item encoded entries plus
@@ -119,11 +130,11 @@ func CandidatesFromState(st *rebuild.State, m rebuild.Metrics) []Candidate {
 	}
 	return []Candidate{
 		{Name: "compact", Quality: coverage, WorstLate: worstLate,
-			DeliverBytes: 16 + 4*n},   // compact per-item entry: 4 bytes
+			DeliverBytes: HeaderCompact + EntryCompact*n},
 		{Name: "balanced", Quality: coverage, WorstLate: worstLate,
-			DeliverBytes: 32 + 6*n},   // balanced per-item entry: 6 bytes
+			DeliverBytes: HeaderBalanced + EntryBalanced*n},
 		{Name: "full", Quality: 1.0, WorstLate: worstLate,
-			DeliverBytes: 64 + 8*n},   // full per-item entry: 8 bytes
+			DeliverBytes: HeaderFull + EntryFull*n},
 	}
 }
 
