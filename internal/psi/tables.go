@@ -406,6 +406,13 @@ func (a *Assembler) activate(t *Table, ordinal uint64) {
 		}
 		prev.Active = false
 		prev.ToOrdinal = ordinal
+		// Report the transition at the first packet of the new version so
+		// the event sits inside the interval it introduces rather than
+		// inside the one it closes.
+		evOrdinal := ordinal
+		if t.FromOrdinal > evOrdinal {
+			evOrdinal = t.FromOrdinal
+		}
 		a.emit(fault.Event{
 			Code: fault.CodePSIVersion, Source: fault.SourcePSI, Severity: fault.SevInfo,
 			Recovery: fault.RecoveredContinued, PID: t.PID, PIDKnown: true,

@@ -243,7 +243,6 @@ func (s *Scanner) truncated(n int) {
 	ord := s.nextUID
 	s.nextUID++
 	s.res.Truncated++
-	s.res.SyncErrors++
 	s.emit(fault.Event{
 		Code: fault.CodeTSTruncated, Source: fault.SourceTS, Severity: fault.SevError,
 		Recovery: fault.RecoveredContinued, PIDKnown: false,
