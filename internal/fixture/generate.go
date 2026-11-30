@@ -245,19 +245,6 @@ func WriteManifest(path string, m *Manifest) error {
 	return os.WriteFile(path, b, 0o644)
 }
 
-// loadManifest reads a manifest written by WriteManifest.
-func loadManifest(path string) (*Manifest, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var m Manifest
-	if err := json.Unmarshal(b, &m); err != nil {
-		return nil, err
-	}
-	return &m, nil
-}
-
 // renditionSpecs returns the fixed ladder shared by every generated corpus.
 func renditionSpecs() []Rendition {
 	// 25 fps, 800 ms segments, 4 segments at 3200 ms total.

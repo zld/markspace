@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 
 	"github.com/pion/rtp"
-
-	"tsregress/internal/fault"
 )
 
 // Corpus constants shared by the generator, the demo and the tests.
@@ -240,37 +238,6 @@ func MarshalRTP(p RTPPacket) ([]byte, error) {
 		Payload: p.Payload,
 	}
 	return pkt.Marshal()
-}
-
-// ExpectedFaults describes which anomaly classes the generator guarantees
-// for an injection set. The demo uses it to assert detection coverage.
-func ExpectedFaults(in Injections) []fault.Code {
-	var out []fault.Code
-	if in.Reorder {
-		out = append(out, fault.CodeRTPReordered)
-	}
-	if in.Duplicates {
-		out = append(out, fault.CodeRTPDuplicate)
-	}
-	if in.BurstLoss {
-		out = append(out, fault.CodeRTPGap, fault.CodeCCGap)
-	}
-	if in.PCRWrap {
-		out = append(out, fault.CodePCRWrap)
-	}
-	if in.PSICRCOr {
-		out = append(out, fault.CodePSICRC)
-	}
-	if in.PSIVersion {
-		out = append(out, fault.CodePSIVersion)
-	}
-	if in.Truncated {
-		out = append(out, fault.CodeTSTruncated)
-	}
-	if in.CorruptCheck {
-		out = append(out, fault.CodeCheckpointCorrupt)
-	}
-	return out
 }
 
 func init() {

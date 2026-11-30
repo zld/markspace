@@ -2,7 +2,6 @@ package fixture
 
 import (
 	"encoding/binary"
-	"fmt"
 
 	"tsregress/internal/clock"
 	"tsregress/internal/psi"
@@ -283,8 +282,4 @@ func signSection(sec []byte) {
 		return
 	}
 	binary.BigEndian.PutUint32(sec[len(sec)-4:], psi.CRC32(sec[:len(sec)-4]))
-}
-
-func describeInjection(kind string, idx, pid int) string {
-	return fmt.Sprintf("%s at packet %d pid 0x%x", kind, idx, pid)
 }

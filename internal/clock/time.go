@@ -49,14 +49,6 @@ func Rescale(n int64, from, to int64) (int64, error) {
 	return q*to + (r*to+from/2)/from, nil
 }
 
-// Differences reports the forward distance from a to b modulo mod.
-func Differences(a, b, mod uint64) uint64 {
-	if b >= a {
-		return b - a
-	}
-	return mod - a + b
-}
-
 // Unwrapper resolves modular timestamps of a PCR-like clock into a strictly
 // monotonic integer nanosecond stream. A step larger than half the modulus
 // in either direction is rejected: it cannot be a wrap and must not be
@@ -135,9 +127,9 @@ func (u *Unwrapper) Unwrap(next uint64) (uint64, string, error) {
 	return u.acc, "wrap", nil
 }
 
-// Split75 converts a 33-bit PCR base into whole nanoseconds and the
-// remaining 300 Hz extension is intentionally ignored: it is below one
-// nanosecond per tick at the media grain used by this kernel.
+// Split75 converts a 33-bit PCR base into nanoseconds. The 300 Hz extension
+// is intentionally ignored: it is below one nanosecond at the grain used by
+// this kernel.
 func Split75(base uint64) (ns int64) {
 	sec := base / uint64(MHz90k)
 	rem := int64(base % uint64(MHz90k))
@@ -147,11 +139,6 @@ func Split75(base uint64) (ns int64) {
 // ToNanoseconds converts unwrapped 90 kHz ticks to the common time base.
 func ToNanoseconds(ticks uint64) int64 {
 	return Split75(ticks)
-}
-
-// FromNanoseconds maps the common time base back onto 90 kHz ticks.
-func FromNanoseconds(ns int64) int64 {
-	return ns * MHz90k / TicksPerSecond
 }
 
 // DivRound divides a by b rounding half away from zero for non-negative a.
