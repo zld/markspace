@@ -27,23 +27,23 @@ type Input struct {
 
 // TimelinePoint is the unified per-item state entry.
 type TimelinePoint struct {
-	ItemID       int32  `json:"item_id"`
+	ItemID       int32         `json:"item_id"`
 	Source       ingest.Source `json:"source"`
-	SourceOffset int64  `json:"source_offset"`
-	MediaNanos   int64  `json:"media_nanos"`
-	EventNanos   int64  `json:"event_nanos"`
-	RTPNanos     int64  `json:"rtp_nanos"`
-	LateNanos    int64  `json:"late_nanos"` // event time minus media time
-	InputBytes   int64  `json:"input_bytes"`
-	HasEvent     bool   `json:"has_event"`
-	HasRTP       bool   `json:"has_rtp"`
+	SourceOffset int64         `json:"source_offset"`
+	MediaNanos   int64         `json:"media_nanos"`
+	EventNanos   int64         `json:"event_nanos"`
+	RTPNanos     int64         `json:"rtp_nanos"`
+	LateNanos    int64         `json:"late_nanos"` // event time minus media time
+	InputBytes   int64         `json:"input_bytes"`
+	HasEvent     bool          `json:"has_event"`
+	HasRTP       bool          `json:"has_rtp"`
 }
 
 // ColorResolution records how a color conflict was settled.
 type ColorResolution struct {
-	Ambiguous bool                `json:"ambiguous"`
-	Chosen    ingest.Source       `json:"chosen"`
-	Sources   []ingest.ColorDesc  `json:"sources"`
+	Ambiguous bool               `json:"ambiguous"`
+	Chosen    ingest.Source      `json:"chosen"`
+	Sources   []ingest.ColorDesc `json:"sources"`
 }
 
 // State is the full reconstructed state for a run.

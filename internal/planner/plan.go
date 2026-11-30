@@ -21,21 +21,21 @@ type QualityGate struct {
 
 // Candidate is one parameter set the executor could run with.
 type Candidate struct {
-	Name        string  `json:"name"`
-	Quality     float64 `json:"quality"`      // 0..1 measured coverage
-	WorstLate   int64   `json:"worst_late"`   // nanoseconds
-	DeliverBytes int64  `json:"deliver_bytes"`
+	Name         string  `json:"name"`
+	Quality      float64 `json:"quality"`    // 0..1 measured coverage
+	WorstLate    int64   `json:"worst_late"` // nanoseconds
+	DeliverBytes int64   `json:"deliver_bytes"`
 }
 
 // Plan is the planner's decision.
 type Plan struct {
-	Feasible   bool       `json:"feasible"`
-	Selected   *Candidate `json:"selected,omitempty"`
-	Budget     int64      `json:"budget"`
-	Gate       QualityGate `json:"gate"`
-	Tried      []Candidate `json:"tried"`
-	RejectCode string      `json:"reject_code,omitempty"`
-	RejectReason string    `json:"reject_reason,omitempty"`
+	Feasible     bool        `json:"feasible"`
+	Selected     *Candidate  `json:"selected,omitempty"`
+	Budget       int64       `json:"budget"`
+	Gate         QualityGate `json:"gate"`
+	Tried        []Candidate `json:"tried"`
+	RejectCode   string      `json:"reject_code,omitempty"`
+	RejectReason string      `json:"reject_reason,omitempty"`
 }
 
 // DefaultGate is the acceptance quality threshold.

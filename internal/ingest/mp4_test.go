@@ -6,10 +6,11 @@ import (
 )
 
 func mdhdBox(timescale uint32) []byte {
-	body := make([]byte, 24) // version/flags + 5 u32 + language + predefined
-	binary.BigEndian.PutUint32(body[12:16], timescale)  // timescale
-	binary.BigEndian.PutUint32(body[16:20], 1000)       // duration
-	body[20] = 0x55; body[21] = 0xc4                    // language 'und'
+	body := make([]byte, 24)                           // version/flags + 5 u32 + language + predefined
+	binary.BigEndian.PutUint32(body[12:16], timescale) // timescale
+	binary.BigEndian.PutUint32(body[16:20], 1000)      // duration
+	body[20] = 0x55
+	body[21] = 0xc4 // language 'und'
 	return WriteBox("mdhd", body)
 }
 

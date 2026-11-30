@@ -16,15 +16,15 @@ import (
 
 // Entry is one item-level delivery record in the output mapping.
 type Entry struct {
-	ItemID       int32  `json:"item_id"`
+	ItemID       int32         `json:"item_id"`
 	Source       ingest.Source `json:"source"`
-	SourceOffset int64  `json:"source_offset"`
-	MediaNanos   int64  `json:"media_nanos"`
-	EventNanos   int64  `json:"event_nanos"`
-	RTPNanos     int64  `json:"rtp_nanos"`
-	LateNanos    int64  `json:"late_nanos"`
-	OutputBytes  int64  `json:"output_bytes"`
-	Status       string `json:"status"` // OK or stable error code
+	SourceOffset int64         `json:"source_offset"`
+	MediaNanos   int64         `json:"media_nanos"`
+	EventNanos   int64         `json:"event_nanos"`
+	RTPNanos     int64         `json:"rtp_nanos"`
+	LateNanos    int64         `json:"late_nanos"`
+	OutputBytes  int64         `json:"output_bytes"`
+	Status       string        `json:"status"` // OK or stable error code
 }
 
 // TaskFailure pins a failed task to its timeline position.

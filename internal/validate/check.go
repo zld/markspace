@@ -30,12 +30,12 @@ type Failure struct {
 
 // Report is the validator verdict.
 type Report struct {
-	Passed     bool          `json:"passed"`
-	Failures   []Failure     `json:"failures"`
-	ChecksRun  int           `json:"checks_run"`
-	InputBytes int64         `json:"input_bytes"`
-	OutputBytes int64        `json:"output_bytes"`
-	ByteDelta  int64         `json:"byte_delta"`
+	Passed      bool      `json:"passed"`
+	Failures    []Failure `json:"failures"`
+	ChecksRun   int       `json:"checks_run"`
+	InputBytes  int64     `json:"input_bytes"`
+	OutputBytes int64     `json:"output_bytes"`
+	ByteDelta   int64     `json:"byte_delta"`
 }
 
 // Check runs every verification and returns the full verdict.

@@ -178,7 +178,8 @@ func normalMP4(conflict bool) []byte {
 	for id := uint32(7); id <= 12; id++ {
 		mediaTick := uint64(baseTickMXF + int(id-1)*tickStep) // 48kHz tick
 		tick90k := rtpTick(mediaTick)
-		items = append(items, ingest.WriteMtim(id, uint64(tick90k), 450, 20+id))	}
+		items = append(items, ingest.WriteMtim(id, uint64(tick90k), 450, 20+id))
+	}
 	mdia := ingest.WriteBox("mdia", mdhd(90000), trak)
 	moov := ingest.WriteBox("moov", mdia, color, clap,
 		ingest.WriteBox("udta", flatten(items)...))

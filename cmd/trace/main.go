@@ -19,9 +19,9 @@ import (
 
 // Exit codes follow the documented contract.
 const (
-	exitOK       = 0
-	exitFailure  = 1 // input damage that cannot be recovered or validation fail
-	exitUsage    = 2 // bad command-line parameters
+	exitOK      = 0
+	exitFailure = 1 // input damage that cannot be recovered or validation fail
+	exitUsage   = 2 // bad command-line parameters
 )
 
 func main() {

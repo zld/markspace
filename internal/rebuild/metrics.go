@@ -9,13 +9,13 @@ import (
 // Metrics is the quantified result set asserted by the acceptance criteria.
 type Metrics struct {
 	ItemCount    int     `json:"item_count"`
-	Missing      int     `json:"missing"`       // RTP sequence gaps
-	Duplicates   int     `json:"duplicates"`    // repeated event seqs + RTP seqs
+	Missing      int     `json:"missing"`    // RTP sequence gaps
+	Duplicates   int     `json:"duplicates"` // repeated event seqs + RTP seqs
 	MaxLateNanos int64   `json:"max_late_nanos"`
-	LateNanos    []int64 `json:"late_nanos"`    // per item, 0 when no event
+	LateNanos    []int64 `json:"late_nanos"` // per item, 0 when no event
 	InputBytes   int64   `json:"input_bytes"`
-	OutputBytes  int64   `json:"output_bytes"`  // filled by the worker stage
-	ByteDelta    int64   `json:"byte_delta"`    // output - input
+	OutputBytes  int64   `json:"output_bytes"` // filled by the worker stage
+	ByteDelta    int64   `json:"byte_delta"`   // output - input
 }
 
 // CountMetrics scans the raw parsed streams and the rebuilt state. Counting

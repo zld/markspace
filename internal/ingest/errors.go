@@ -9,7 +9,7 @@ import "fmt"
 // change meaning; new codes may only be appended.
 const (
 	CodeOK               = "OK"
-	CodeTruncated        = "TRUNCATED"          // record ends before declared length
+	CodeTruncated        = "TRUNCATED"           // record ends before declared length
 	CodeLengthOutOfRange = "LENGTH_OUT_OF_RANGE" // declared length exceeds limit
 	CodeBadBER           = "BAD_BER_LENGTH"      // malformed KLV BER length
 	CodeBadBoxType       = "BAD_BOX_TYPE"        // MP4 box type not printable

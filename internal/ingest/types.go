@@ -19,7 +19,7 @@ type Transform struct {
 // CropRect is a crop description in the source's native pixel coordinates.
 // Normalized values share one coordinate space (width x height, origin 0,0).
 type CropRect struct {
-	Source Source `json:"source"`
+	Source Source   `json:"source"`
 	Raw    [4]int32 `json:"raw"` // source-native: MP4 clean-aperture fractions or MXF rect
 	X      int32    `json:"x"`
 	Y      int32    `json:"y"`
@@ -30,21 +30,21 @@ type CropRect struct {
 // ColorDesc preserves one container's color description. When MXF and MP4
 // disagree both are retained and a policy must pick the source.
 type ColorDesc struct {
-	Source      Source `json:"source"`
-	Primaries   uint16 `json:"primaries"`
-	Transfer    uint16 `json:"transfer"`
-	Matrix      uint16 `json:"matrix"`
-	FullRange   bool   `json:"full_range"`
+	Source    Source `json:"source"`
+	Primaries uint16 `json:"primaries"`
+	Transfer  uint16 `json:"transfer"`
+	Matrix    uint16 `json:"matrix"`
+	FullRange bool   `json:"full_range"`
 }
 
 // MediaItem is one timeline item parsed from MXF or MP4, with source offsets.
 type MediaItem struct {
-	ItemID      int32      `json:"item_id"`
-	Source      Source     `json:"source"`
-	Offset      int64      `json:"offset"` // byte offset of the record in its file
-	Tick        int64      `json:"tick"`   // raw time in the track's own clock
-	DurationTik int64      `json:"duration_ticks"`
-	InputBytes  int64      `json:"input_bytes"`
+	ItemID      int32  `json:"item_id"`
+	Source      Source `json:"source"`
+	Offset      int64  `json:"offset"` // byte offset of the record in its file
+	Tick        int64  `json:"tick"`   // raw time in the track's own clock
+	DurationTik int64  `json:"duration_ticks"`
+	InputBytes  int64  `json:"input_bytes"`
 }
 
 // TrackMeta is the merged per-track metadata carried alongside the items.
