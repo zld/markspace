@@ -41,6 +41,16 @@ type Segment struct {
 	StreamOffset int64       // byte offset of this envelope in the trace
 }
 
+// Data returns the file bytes carried by this segment. In the transport
+// model the reassembled object is the concatenation of RTP payloads in offset
+// order; the RTP header bytes in Raw are framing, not object content.
+func (s *Segment) Data() []byte {
+	if s.Packet != nil {
+		return s.Packet.Payload
+	}
+	return s.Raw
+}
+
 // TraceWriter appends envelopes to an output stream.
 type TraceWriter struct {
 	w io.Writer

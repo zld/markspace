@@ -169,7 +169,7 @@ func (s *Spool) merge(in Interval) {
 // so retried pushes never append duplicate output.
 func (s *Spool) Write(seg *rtpin.Segment) error {
 	start := seg.Offset
-	end := start + uint64(len(seg.Raw))
+	end := start + uint64(len(seg.Data()))
 	if s.totalSize > 0 && end > s.totalSize {
 		return fault.New(fault.CodeLimitExceeded,
 			"write [%d,%d) exceeds total size %d", start, end, s.totalSize).
@@ -178,13 +178,13 @@ func (s *Spool) Write(seg *rtpin.Segment) error {
 	if s.covers(start, end) {
 		return nil // idempotent replay of an already-committed range
 	}
-	if _, err := s.data.WriteAt(seg.Raw, int64(start)); err != nil {
+	if _, err := s.data.WriteAt(seg.Data(), int64(start)); err != nil {
 		return fault.AtOffset(err, int64(start))
 	}
 	if err := s.data.Sync(); err != nil {
 		return err
 	}
-	sum := sha256.Sum256(seg.Raw)
+	sum := sha256.Sum256(seg.Data())
 	rec := journalRecord{Kind: "commit", Start: start, End: end,
 		SHA256: hex.EncodeToString(sum[:])}
 	line, err := json.Marshal(rec)

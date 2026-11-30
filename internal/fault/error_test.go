@@ -39,6 +39,19 @@ func TestUnwrap(t *testing.T) {
 	}
 }
 
+func TestRootFollowsChain(t *testing.T) {
+	root := New(CodeCorruptBox, "deep").AtOffset(9)
+	mid := New(CodeNodeFailed, "mid").Wrap(root).AtNode("m")
+	top := New(CodeBlockedDependency, "top").Wrap(mid).AtNode("t")
+	got := Root(top)
+	if got.Code != CodeCorruptBox || got.Offset != 9 {
+		t.Fatalf("root = %+v", got)
+	}
+	if Root(nil) != nil {
+		t.Fatal("Root(nil) must be nil")
+	}
+}
+
 func TestAnnotateHelpers(t *testing.T) {
 	if AtOffset(nil, 1) != nil || AtTrack(nil, 1) != nil || AtNode(nil, "x") != nil {
 		t.Fatal("nil annotation must stay nil")

@@ -55,7 +55,7 @@ func (rb *ReorderBuffer) Push(seg *Segment) (*PushResult, error) {
 	if seg == nil {
 		return nil, fault.New(fault.CodeBadArgument, "nil segment")
 	}
-	length := uint64(len(seg.Raw))
+	length := uint64(len(seg.Data()))
 	if rb.totalSize > 0 && (seg.Offset >= rb.totalSize || seg.Offset+length > rb.totalSize) {
 		return nil, fault.New(fault.CodeBadArgument,
 			"segment [%d,+%d) exceeds object size %d", seg.Offset, length, rb.totalSize).
@@ -85,7 +85,7 @@ func (rb *ReorderBuffer) Push(seg *Segment) (*PushResult, error) {
 		released = append(released, nxt)
 		rb.committed = append(rb.committed, nxt)
 		rb.released = append(rb.released, nxt)
-		rb.next += uint64(len(nxt.Raw))
+		rb.next += uint64(len(nxt.Data()))
 	}
 	return &PushResult{Committed: released}, nil
 }
@@ -154,8 +154,8 @@ func (rb *ReorderBuffer) Reassemble() ([]byte, error) {
 			return nil, fault.New(fault.CodeMissingSegment,
 				"gap at offset %d, want %d", expect, seg.Offset).AtOffset(int64(expect))
 		}
-		out = append(out, seg.Raw...)
-		expect += uint64(len(seg.Raw))
+		out = append(out, seg.Data()...)
+		expect += uint64(len(seg.Data()))
 	}
 	if uint64(len(out)) != rb.totalSize {
 		return nil, fault.New(fault.CodeMissingSegment,

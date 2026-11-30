@@ -92,6 +92,20 @@ func AsError(err error) *Error {
 	return &Error{Code: CodeUnknown, Message: err.Error(), Offset: -1, Cause: err}
 }
 
+// Root follows the wrapped-cause chain to its deepest *Error. Retry and
+// scheduler layers annotate failures with their node name but must not hide
+// the originating stable code and byte offset from callers.
+func Root(err error) *Error {
+	fe := AsError(err)
+	if fe == nil {
+		return nil
+	}
+	for c := AsError(fe.Cause); c != nil; c = AsError(c.Cause) {
+		fe = c
+	}
+	return fe
+}
+
 // AtOffset annotates any error with a byte offset. Unknown errors are first
 // converted to the structured form so the offset is never lost.
 func AtOffset(err error, off int64) error {
