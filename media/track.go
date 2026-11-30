@@ -136,7 +136,16 @@ func (p *Presentation) parseMinf(minf box, tr *Track, issues *timeline.Issues) {
 
 // parseStbl reconstructs legacy (non-fragmented) sample timing. Only stts,
 // stsz, stco/co64 and stss are needed for keyframe cut points.
+//
+// A fatal table inconsistency aborts the track and discards whatever samples
+// were assembled: a partially built table must never reach the index, or a
+// later resumed run could treat it as complete.
 func (p *Presentation) parseStbl(stbl box, tr *Track, issues *timeline.Issues) {
+	defer func() {
+		if issues.Fatal() {
+			tr.Samples = nil
+		}
+	}()
 	p.Regions.Container = append(p.Regions.Container, Span{Off: stbl.Off, Len: stbl.Hdr})
 	var stts *mp4.Stts
 	var stsz *mp4.Stsz
