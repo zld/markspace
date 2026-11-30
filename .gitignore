@@ -1,0 +1,10 @@
+# Local working and build outputs; never committed.
+/tmp/
+/continuity
+/fixturegen
+*.out
+*.test
+
+# Go workspace scratch
+*.log
+*.log.mbtree

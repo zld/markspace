@@ -9,6 +9,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -89,29 +90,62 @@ func Adjust(ctx context.Context, input, output string, p AdjustParams) (*Result,
 	} else if p.Codec != "" && p.Codec != "h264" {
 		return nil, fault.New(fault.CodeArg, "unsupported codec %q", p.Codec)
 	}
+
+	// Two-pass encoding hits the target bitrate accurately even for
+	// simple content. Each invocation gets its own pass-log directory so
+	// concurrent renders never share x264 statistics files.
+	passDir, err := os.MkdirTemp("", "continuity-pass-")
+	if err != nil {
+		return nil, fault.WithPath(err, "")
+	}
+	defer os.RemoveAll(passDir)
+	passLog := filepath.Join(passDir, "pass")
 	kbps := strconv.Itoa(p.TargetKbps)
-	args := []string{
+
+	// Pass 1: analysis only, no media output.
+	pass1 := exec.CommandContext(ctx, ff,
 		"-hide_banner", "-nostdin", "-y",
 		"-i", input,
 		"-c:v", encoder,
-		"-b:v", kbps + "k",
-		"-maxrate", kbps + "k",
-		"-bufsize", strconv.Itoa(p.TargetKbps*2) + "k",
+		"-b:v", kbps+"k",
+		"-preset", "veryfast",
+		"-pass", "1", "-passlogfile", passLog,
+		"-an", "-f", "null", os.DevNull,
+	)
+	var err1 strings.Builder
+	pass1.Stderr = &err1
+	if err := pass1.Run(); err != nil {
+		if ctx.Err() != nil {
+			return nil, fault.New(fault.CodeCanceled, "render pass 1 canceled: %v", ctx.Err())
+		}
+		return nil, fault.New(fault.CodeTool,
+			"ffmpeg pass 1 failed for %s: %v; %s", input, err, tail(err1.String()))
+	}
+
+	// Pass 2: the actual transcode into the staging file. -f mp4 is
+	// required because staging names carry a .tmp suffix.
+	pass2 := exec.CommandContext(ctx, ff,
+		"-hide_banner", "-nostdin", "-y",
+		"-i", input,
+		"-c:v", encoder,
+		"-b:v", kbps+"k",
+		"-maxrate", kbps+"k",
+		"-bufsize", strconv.Itoa(p.TargetKbps*2)+"k",
 		"-preset", "veryfast",
 		"-pix_fmt", "yuv420p",
+		"-pass", "2", "-passlogfile", passLog,
 		"-movflags", "+faststart",
-		"-an",
+		"-an", "-f", "mp4",
 		output,
-	}
-	cmd := exec.CommandContext(ctx, ff, args...)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	)
+	var err2 strings.Builder
+	pass2.Stderr = &err2
+	if err := pass2.Run(); err != nil {
 		if ctx.Err() != nil {
 			return nil, fault.New(fault.CodeCanceled, "render canceled: %v", ctx.Err())
 		}
 		return nil, fault.New(fault.CodeTool,
-			"ffmpeg failed for %s: %v; %s", input, err, tail(stderr.String()))
+			"ffmpeg pass 2 failed for %s: %v; %s", input, err, tail(err2.String()))
 	}
 
 	info, err := os.Stat(output)

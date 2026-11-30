@@ -21,13 +21,19 @@ func ffmpegAvailable(t *testing.T) string {
 	return p
 }
 
-// makeSource generates a deterministic synthetic H.264 clip with FFmpeg.
+// makeSource generates a deterministic, high-complexity synthetic H.264
+// clip with FFmpeg (test pattern blended with temporal noise) so target
+// bitrate control has enough entropy to work accurately.
 func makeSource(t *testing.T, dir string) string {
 	t.Helper()
 	ff := ffmpegAvailable(t)
 	src := filepath.Join(dir, "src.mp4")
 	cmd := exec.Command(ff, "-hide_banner", "-nostdin", "-y",
-		"-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=3",
+		"-f", "lavfi", "-i", "testsrc2=size=640x480:rate=30:duration=3",
+		"-f", "lavfi", "-i", "nullsrc=size=640x480:rate=30:duration=3",
+		"-filter_complex",
+		"[1:v]noise=alls=70:allf=t+u[n];[0:v][n]blend=all_mode=overlay:all_opacity=0.4[v]",
+		"-map", "[v]",
 		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "30",
 		"-b:v", "2000k", src)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -49,6 +55,10 @@ func TestAdjustReportsBitrate(t *testing.T) {
 	}
 	if res.ActualKbps <= 0 {
 		t.Fatalf("actual bitrate must be positive: %+v", res)
+	}
+	if res.BitrateErrorPct() > 10.0 {
+		t.Fatalf("bitrate error %.2f%% exceeds 10%% (target=%d actual=%d)",
+			res.BitrateErrorPct(), res.TargetKbps, res.ActualKbps)
 	}
 	if info, err := os.Stat(out); err != nil || info.Size() == 0 {
 		t.Fatalf("output not written: %v", err)
