@@ -28,6 +28,13 @@ type BundleResult struct {
 // interruptAfter is non-empty the bundle stops after the first scenario that
 // reaches that stage, simulating a crash between scenarios.
 func RunBundle(cfg JobConfig, scenarios []Scenario, w io.Writer, interruptAfter Stage) (*BundleResult, error) {
+	return RunBundleWithFiles(cfg, scenarios, nil, w, interruptAfter)
+}
+
+// RunBundleWithFiles is RunBundle with explicit caller-supplied inputs. A nil
+// or missing map entry falls back to the scenario generator, which is how the
+// demo and the local-file mode share one pipeline.
+func RunBundleWithFiles(cfg JobConfig, scenarios []Scenario, inputs map[Scenario]Files, w io.Writer, interruptAfter Stage) (*BundleResult, error) {
 	b := &BundleResult{}
 	for _, sc := range scenarios {
 		// Once a scenario has been interrupted, later scenarios are left
@@ -41,7 +48,10 @@ func RunBundle(cfg JobConfig, scenarios []Scenario, w io.Writer, interruptAfter 
 			scCfg.Budget = TightBudget(cfg.Budget)
 			scCfg.Params.Budget = scCfg.Budget
 		}
-		files := ScenarioFiles(scCfg.Seed, sc)
+		files, ok := inputs[sc]
+		if !ok || len(files.Media) == 0 {
+			files = ScenarioFiles(scCfg.Seed, sc)
+		}
 		analysis := ScanInputs(files, scCfg.Params)
 		job, err := NewJob(scCfg, w)
 		if err != nil {

@@ -168,9 +168,9 @@ func joinBytes(frames [][]byte) []byte {
 }
 
 // bandwidthSamples derives a deterministic bandwidth curve from each block's
-// payload bytes over its own duration. It is the link capacity the sliding
-// window averages; because it derives only from the input bytes, it is
-// identical on every run.
+// payload bytes over its own duration. Because it derives only from the input
+// bytes it is identical on every run, and because the rate varies with block
+// size the sliding window has real variation to average.
 func bandwidthSamples(res *ParseResult) []BandwidthSample {
 	if res == nil || len(res.Blocks) == 0 {
 		return nil
@@ -181,6 +181,7 @@ func bandwidthSamples(res *ParseResult) []BandwidthSample {
 		if span <= 0 {
 			span = 40_000_000 // default cluster frame spacing
 		}
+		// The link estimate is the payload bitrate of this block.
 		rate := int64(len(b.Frame)) * 1_000_000_000 / span
 		if rate <= 0 {
 			rate = 1

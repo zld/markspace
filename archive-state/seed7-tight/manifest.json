@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "job": "tight/c82578b8b8d8224aef07f8dded9ea3484875fb6854b29be948914e4de7ee0e41/seed7/budget512",
+  "seed": 7,
+  "params": {
+    "seed": 7,
+    "budget": 512,
+    "clock_rate": 90000,
+    "wait_window": 8,
+    "window_width_ns": 1000000000,
+    "max_element_bytes": 67108864
+  },
+  "summary": {
+    "media_bytes": 2486,
+    "rtp_bytes": 768,
+    "input_bytes": 3254,
+    "packets_received": 32,
+    "packets_ordered": 32,
+    "duplicate_packets": 0,
+    "reordered_packets": 0,
+    "missing_packets": 0,
+    "missing_bursts": 0,
+    "anomaly_intervals": 1,
+    "anomaly_count": 1,
+    "restored_items": 56,
+    "skipped_items": 0,
+    "failed_items": 0,
+    "deferred_items": 8,
+    "deferred_intervals": 1,
+    "budget_estimated_bytes": 1024,
+    "budget_spent_bytes": 896,
+    "budget_deviation_bytes": 128,
+    "restored_sha256": "36ff057caf844d364d74728ce5bb3e17971616312fd1d80e907ca61fb18043e3",
+    "input_digest": "7fc38cee6e66127fdf2ad79fc7c8d6a265fc670f5170c91bbf5c7733ebb12ac4",
+    "job_key": "c82578b8b8d8224aef07f8dded9ea3484875fb6854b29be948914e4de7ee0e41"
+  },
+  "entries": [
+    {
+      "interval": {
+        "start_ns": 1120000000,
+        "end_ns": 1280000000
+      },
+      "tracks": [
+        1,
+        2
+      ],
+      "sources": [
+        "budget"
+      ],
+      "parts": [
+        "media"
+      ],
+      "codes": [
+        "BUDGET_DEFERRED"
+      ],
+      "stages": [
+        "restore"
+      ],
+      "offsets": [
+        -1
+      ],
+      "conclusion": "deferred",
+      "restored_blocks": 0,
+      "skipped_blocks": 0,
+      "failed_blocks": 0,
+      "deferred_blocks": 8,
+      "bytes": 0,
+      "detail": "recovery interval deferred by byte budget",
+      "expected": "budget\u003e=128",
+      "actual": "remaining=64 shortfall=64"
+    }
+  ],
+  "anomalies": [
+    {
+      "code": "BUDGET_DEFERRED",
+      "stage": "restore",
+      "part": "media",
+      "offset": -1,
+      "interval": {
+        "start_ns": 1120000000,
+        "end_ns": 1280000000
+      },
+      "source": "budget",
+      "message": "recovery interval deferred by byte budget",
+      "expected": "budget\u003e=128",
+      "actual": "remaining=64 shortfall=64",
+      "recoverable": true
+    }
+  ],
+  "note": "1 interval(s) deferred by budget"
+}

@@ -1,6 +1,9 @@
 package archive
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSlidingWindowAverage(t *testing.T) {
 	samples := []BandwidthSample{
@@ -24,7 +27,8 @@ func TestPlanBudgetDeterministic(t *testing.T) {
 		{Interval: Interval{100, 200}, Bytes: 10, Seq: 1},
 		{Interval: Interval{200, 300}, Bytes: 10, Seq: 2},
 	}
-	samples := []BandwidthSample{{TimeNs: 0, BytesPerS: 1}}
+	// A link fast enough that only the configured budget binds.
+	samples := []BandwidthSample{{TimeNs: 0, BytesPerS: 1_000_000_000}}
 	w := SlidingWindow{WidthNs: 1_000_000_000}
 	a := PlanBudget(reqs, 15, samples, w, "media")
 	b := PlanBudget(reqs, 15, samples, w, "media")
@@ -44,6 +48,20 @@ func TestPlanBudgetDeterministic(t *testing.T) {
 	}
 	if a.NeededBytes != 30 {
 		t.Fatalf("needed=%d", a.NeededBytes)
+	}
+}
+
+func TestPlanBudgetBandwidthIsTheSecondLimit(t *testing.T) {
+	// With a slow link the first interval is deferred even though the budget
+	// is ample, and the shortfall is recorded.
+	reqs := []BudgetRequest{{Interval: Interval{0, 1_000_000_000}, Bytes: 10, Seq: 0}}
+	samples := []BandwidthSample{{TimeNs: 0, BytesPerS: 1}}
+	plan := PlanBudget(reqs, 1000, samples, SlidingWindow{WidthNs: 1_000_000_000}, "media")
+	if plan.SpentBytes != 0 || len(plan.Deferred) != 1 {
+		t.Fatalf("slow link admitted bytes: %+v", plan)
+	}
+	if len(plan.Anomalies) != 1 || !strings.Contains(plan.Anomalies[0].Actual, "shortfall") {
+		t.Fatalf("shortfall not recorded: %v", plan.Anomalies)
 	}
 }
 

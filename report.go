@@ -32,16 +32,19 @@ func ScenarioSummary(res *Result, cfg JobConfig) string {
 			a.Media.UnknownSized, len(a.Media.Tracks))
 	}
 	if rec != nil {
-		var est int64
-		for _, d := range rec.Budget.Decisions {
-			if d.Allowed {
-				est += d.Need
-			}
-		}
 		fmt.Fprintf(&b, "recovery: restored=%d skipped=%d failed=%d deferred=%d\n",
 			rec.RestoredCnt, rec.Skipped, rec.Failed, rec.Deferred)
-		fmt.Fprintf(&b, "budget: estimated=%d spent=%d deviation=%d bytes\n",
-			est, rec.TotalBytes, rec.TotalBytes-est)
+		// Budget numbers are reported exactly as the manifest records them:
+		// estimate = cost of every validated interval, spend = what the budget
+		// admitted, deviation = the bytes left for a later run.
+		if m != nil {
+			fmt.Fprintf(&b, "budget: estimated=%d spent=%d deviation=%d bytes\n",
+				m.Summary.BudgetEstimated, m.Summary.BudgetSpent, m.Summary.BudgetDeviation)
+		} else {
+			fmt.Fprintf(&b, "budget: estimated=%d spent=%d deviation=%d bytes\n",
+				rec.Budget.NeededBytes, rec.Budget.SpentBytes,
+				rec.Budget.NeededBytes-rec.Budget.SpentBytes)
+		}
 	}
 	if m != nil {
 		fmt.Fprintf(&b, "anomaly intervals: %d (anomalies=%d)\n", len(m.Entries), len(m.Anomalies))

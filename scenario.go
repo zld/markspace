@@ -39,10 +39,15 @@ func normalFiles(seed int64) Files {
 // faultFiles injects three independent failures:
 //   - a flipped frame byte inside a CRC-protected cluster (CHECKSUM_MISMATCH),
 //   - a truncated tail (EBML_TRUNCATED_BLOCK),
-//   - duplicate, reordered and lost RTP packets (RTP_MISSING_BURST).
+//   - duplicate, reordered and lost RTP packets (RTP_MISSING_BURST), and
+//   - more validated bytes than the default budget admits (BUDGET_DEFERRED).
 func faultFiles(seed int64) Files {
+	// Forty clusters keep the validated payload above the default 4096-byte
+	// budget, so one corrupted-and-truncated input also exercises budget
+	// deferral: a single scenario therefore spans the parse, validate,
+	// budget, restore and manifest stages.
 	media := BuildMedia(seed, MediaOptions{
-		Tracks: 2, Clusters: 8, FramesPer: 4, CRCs: true,
+		Tracks: 2, Clusters: 40, FramesPer: 4, CRCs: true,
 	})
 	// Corrupt a frame in the second cluster; its CRC now disagrees.
 	corrupt := Corrupt(media.Data, []int{media.FrameAt[8]})

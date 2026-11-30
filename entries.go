@@ -1,5 +1,7 @@
 package archive
 
+import "sort"
+
 // Entry is one traceable anomaly row: a time interval, every source that
 // contributed, and a per-item verdict. Intervals are half-open [Start, End).
 type Entry struct {
@@ -139,12 +141,71 @@ func BuildEntries(mediaAnoms, rtpAnoms, budgetAnoms []AnomalyError, blocks []Blo
 	}
 	out := make([]Entry, 0, len(order))
 	for _, k := range order {
-		e := index[k]
-		e.Conclusion = concludeEntry(e)
-		out = append(out, *e)
+		out = append(out, *index[k])
+	}
+	out = mergeOverlappingEntries(out)
+	for i := range out {
+		out[i].Conclusion = concludeEntry(&out[i])
 	}
 	canonicalizeEntries(out)
 	return out
+}
+
+// mergeOverlappingEntries merges entries whose time intervals overlap. This is
+// the cross-track merge rule: a damaged interval observed on two tracks, or a
+// media anomaly and a transport burst covering the same span, becomes one row
+// whose Sources and Tracks retain every origin. Exactly touching intervals
+// stay separate so adjacent, distinct events are not blurred together. The
+// merge is deterministic because input is already time-sorted.
+func mergeOverlappingEntries(in []Entry) []Entry {
+	if len(in) == 0 {
+		return in
+	}
+	sort.SliceStable(in, func(i, j int) bool {
+		if in[i].Interval.Start != in[j].Interval.Start {
+			return in[i].Interval.Start < in[j].Interval.Start
+		}
+		return in[i].Interval.End < in[j].Interval.End
+	})
+	out := []Entry{in[0]}
+	for _, e := range in[1:] {
+		last := &out[len(out)-1]
+		if Overlaps(last.Interval, e.Interval) {
+			mergeEntryInto(last, e)
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func mergeEntryInto(dst *Entry, src Entry) {
+	if src.Interval.Start < dst.Interval.Start {
+		dst.Interval.Start = src.Interval.Start
+	}
+	if src.Interval.End > dst.Interval.End {
+		dst.Interval.End = src.Interval.End
+	}
+	dst.Tracks = append(dst.Tracks, src.Tracks...)
+	dst.Sources = append(dst.Sources, src.Sources...)
+	dst.Parts = append(dst.Parts, src.Parts...)
+	dst.Codes = append(dst.Codes, src.Codes...)
+	dst.Stages = append(dst.Stages, src.Stages...)
+	dst.Offsets = append(dst.Offsets, src.Offsets...)
+	dst.Restored += src.Restored
+	dst.Skipped += src.Skipped
+	dst.Failed += src.Failed
+	dst.Deferred += src.Deferred
+	dst.Bytes += src.Bytes
+	if dst.Detail == "" {
+		dst.Detail = src.Detail
+	}
+	if dst.Expected == "" {
+		dst.Expected = src.Expected
+	}
+	if dst.Actual == "" {
+		dst.Actual = src.Actual
+	}
 }
 
 // concludeEntry applies a fixed precedence so a rerun yields the same verdict:
