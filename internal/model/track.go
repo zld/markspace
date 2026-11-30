@@ -1,9 +1,9 @@
 package model
 
-// Media types.
+// Media types use the canonical hdlr handler_type four-character codes.
 const (
-	MediaVideo = "video"
-	MediaAudio = "audio"
+	MediaVideo = "vide"
+	MediaAudio = "soun"
 )
 
 // Known codec identifiers (four-character-codes as strings).
@@ -43,6 +43,9 @@ type CodecConfig struct {
 	Codec       string `json:"codec"`
 	ConfigType  string `json:"config_type"` // "avcC" | "esds"
 	ConfigBytes []byte `json:"config_bytes"`
+	// RawEntry is the complete stsd sample-entry box (header included),
+	// captured verbatim so a remux can write it back without decoding.
+	RawEntry []byte `json:"-"`
 	// Visual fields (zero for audio).
 	Width       uint32 `json:"width,omitempty"`
 	Height      uint32 `json:"height,omitempty"`
