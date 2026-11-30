@@ -145,7 +145,10 @@ func TestTimestampWrapAndSeqWrap(t *testing.T) {
 		}, Payload: []byte{1, 2, 3}}
 	}
 	// Sequence wrap: 65534, 65535, 0, 1 in arrival order.
-	for _, v := range []struct{ s uint16; ts uint32 }{
+	for _, v := range []struct {
+		s  uint16
+		ts uint32
+	}{
 		{65534, 1000}, {65535, 1160}, {0, 1320}, {1, 1480},
 	} {
 		if _, d, err := buf.Push(mk(v.s, v.ts), 0); err != nil || d != mediartp.DecisionAccepted {

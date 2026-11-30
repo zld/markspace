@@ -63,10 +63,10 @@ type ReorderBuffer struct {
 	lastTS uint32 // last raw timestamp (for unwrapping)
 	tsBase int64  // unwrapped timestamp accumulator
 
-	pending   map[uint64]*Packet // received but not yet committed
-	received  map[uint64]bool    // every seq accepted at least once
-	expired   map[uint64]bool    // seqs given up as loss without being received
-	lateSeqs  map[uint64]bool
+	pending  map[uint64]*Packet // received but not yet committed
+	received map[uint64]bool    // every seq accepted at least once
+	expired  map[uint64]bool    // seqs given up as loss without being received
+	lateSeqs map[uint64]bool
 
 	arrival   int64
 	metrics   Metrics
@@ -82,12 +82,12 @@ func NewReorderBuffer(ssrc uint32, window int) *ReorderBuffer {
 		window = media.MaxReorderWindow
 	}
 	return &ReorderBuffer{
-		ssrc:      ssrc,
-		window:    window,
-		pending:   make(map[uint64]*Packet),
-		received:  make(map[uint64]bool),
-		expired:   make(map[uint64]bool),
-		lateSeqs:  make(map[uint64]bool),
+		ssrc:     ssrc,
+		window:   window,
+		pending:  make(map[uint64]*Packet),
+		received: make(map[uint64]bool),
+		expired:  make(map[uint64]bool),
+		lateSeqs: make(map[uint64]bool),
 	}
 }
 
@@ -200,9 +200,12 @@ func (b *ReorderBuffer) Push(p *rtp.Packet, srcOffset int64) (*Packet, Decision,
 // accepted sequence is at least a full window ahead, so an undelivered slot is
 // declared loss rather than blocking the stream indefinitely.
 func (b *ReorderBuffer) expireGaps() {
-	for b.lastMaxExt-b.nextSeq >= uint64(b.window) {
+	for b.lastMaxExt >= b.nextSeq && b.lastMaxExt-b.nextSeq >= uint64(b.window) {
 		if _, present := b.pending[b.nextSeq]; present {
-			return // contiguous data available; drain will commit it
+			// Contiguous data is available; drain commits it and moves the
+			// frontier, after which the window condition is re-evaluated.
+			b.drain()
+			continue
 		}
 		b.expired[b.nextSeq] = true
 		b.metrics.Lost++

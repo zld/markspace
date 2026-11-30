@@ -29,11 +29,11 @@ type RTPSpec struct {
 
 // RTPResult holds the capture bytes and ground-truth counts.
 type RTPResult struct {
-	Data            []byte
-	SentSequences   []uint16 // sequence numbers actually written (post-loss)
-	LogicalCount    int      // packets before loss/duplication
-	RemovedSeqs     []uint16 // burst-loss sequence numbers
-	DuplicateSeqs   []uint16
+	Data          []byte
+	SentSequences []uint16 // sequence numbers actually written (post-loss)
+	LogicalCount  int      // packets before loss/duplication
+	RemovedSeqs   []uint16 // burst-loss sequence numbers
+	DuplicateSeqs []uint16
 }
 
 // BuildRTPCapture deterministically builds a length-prefixed RTP capture with
