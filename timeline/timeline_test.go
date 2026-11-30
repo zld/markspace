@@ -153,3 +153,19 @@ func TestDedupKeepsFirstAndReportsOriginal(t *testing.T) {
 		t.Fatal("different start is not a duplicate")
 	}
 }
+
+func TestUnwrap16BitSequenceNumbers(t *testing.T) {
+	u := &Unwrapper{Bits: 16}
+	seqs := []uint64{65534, 65535, 0, 1, 7}
+	var last uint64
+	for i, s := range seqs {
+		v, _, err := u.ExtendWide(s)
+		if err != nil {
+			t.Fatalf("seq %d: %v", i, err)
+		}
+		last = v
+	}
+	if last != 65543 {
+		t.Fatalf("extended 16-bit seq %d", last)
+	}
+}

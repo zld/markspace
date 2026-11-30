@@ -286,54 +286,72 @@ func (t Tick) Rat() *big.Rat {
 		new(big.Int).SetUint64(uint64(t.TB.Ticks)))
 }
 
-// Unwrapper reconstructs 64-bit timestamps from a 32-bit transport counter.
+// Unwrapper reconstructs wide timestamps from a narrow transport counter.
 //
 // It is deliberately conservative: a sample is only extended when the value
 // resolved against the high-water mark falls inside HalfWindow (by default
-// half the 32-bit range). Out-of-order samples and exact repeats resolve to
+// half the counter range). Out-of-order samples and exact repeats resolve to
 // the same epoch instead of being rewritten, and a jump outside the window is
 // reported instead of guessed.
 type Unwrapper struct {
-	HalfWindow uint64 // defaults to 1<<31 when zero
+	// Bits is the counter width (16 for RTP sequence numbers, 32 for RTP
+	// timestamps). Zero defaults to 32, values above 32 are clamped.
+	Bits       uint
+	HalfWindow uint64
 	hi         uint64
 	have       bool
 }
 
-const wrapSpan = uint64(1) << 32
+func (u *Unwrapper) span() uint64 {
+	if u.Bits == 0 || u.Bits >= 32 {
+		return uint64(1) << 32
+	}
+	return uint64(1) << u.Bits
+}
 
-// EpochCandidate returns the 64-bit value nearest to ref whose low 32 bits
-// equal ts. Ties at exactly half the counter range keep the lower epoch.
+// EpochCandidate returns the wide value nearest to ref whose low Bits equal ts.
+// Ties at exactly half the counter range keep the lower epoch.
 func EpochCandidate(ref uint64, ts uint32) uint64 {
-	const half = int64(1) << 31
-	base := ref &^ (wrapSpan - 1)
-	cand := base | uint64(ts)
-	diff := int64(ts) - int64(ref-base) // both in [0, 2^32)
+	return epochCandidate(ref, uint64(ts), uint64(1)<<32)
+}
+
+func epochCandidate(ref, ts, span uint64) uint64 {
+	mask := span - 1
+	base := ref &^ mask
+	cand := base | (ts & mask)
+	half := int64(span / 2)
+	diff := int64(ts&mask) - int64(ref-base)
 	switch {
 	case diff < -half:
-		cand += wrapSpan
+		cand += span
 	case diff > half:
-		cand -= wrapSpan
+		cand -= span
 	}
 	return cand
 }
 
-// Extend unwraps ts relative to the highest value observed so far and returns
-// the extended timestamp plus whether it moved the high-water mark.
-func (u *Unwrapper) Extend(ts uint32) (value uint64, advanced bool, err error) {
+// Extend unwraps a 32-bit timestamp.
+func (u *Unwrapper) Extend(ts uint32) (uint64, bool, error) {
+	return u.ExtendWide(uint64(ts))
+}
+
+// ExtendWide unwraps a counter value of the configured width relative to the
+// highest value observed so far. The bool reports whether the high-water mark
+// advanced.
+func (u *Unwrapper) ExtendWide(ts uint64) (value uint64, advanced bool, err error) {
+	span := u.span()
 	if !u.have {
 		u.have = true
-		u.hi = uint64(ts)
+		u.hi = ts & (span - 1)
 		return u.hi, true, nil
 	}
 	window := u.HalfWindow
-	if window == 0 || window > wrapSpan/2 {
-		window = wrapSpan / 2
+	if window == 0 || window > span/2 {
+		window = span / 2
 	}
-	cand := EpochCandidate(u.hi, ts)
-	var delta uint64
-	if cand >= u.hi {
-		delta = cand - u.hi
-	} else {
+	cand := epochCandidate(u.hi, ts, span)
+	delta := cand - u.hi
+	if cand < u.hi {
 		delta = u.hi - cand
 	}
 	if delta > window {
