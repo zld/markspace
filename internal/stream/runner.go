@@ -106,6 +106,9 @@ func Run(idx *scan.Index, rep *repair.Report, cfg *config.Config, lim config.Lim
 		return nil, err
 	}
 	res.ResumeFrom = start + 1
+	if len(seq) == 0 || start >= len(seq) {
+		res.ResumeFrom = len(seq)
+	}
 
 	written := 0
 	for i := start; i < len(seq); i++ {
