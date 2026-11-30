@@ -595,26 +595,34 @@ func (r *run) loss() error {
 		seq uint16
 		pkt rtp.Packet
 	}
-	recovery := make(map[uint16]rtp.Packet)
+	// Recovery packets, kept in sequence order so the arrival schedule is
+	// deterministic despite map-free bookkeeping.
+	var recoverable []rtp.Packet
 	for _, p := range stream.Packets {
 		if !p.Delivered {
-			recovery[p.Seq] = toRTP(p)
+			recoverable = append(recoverable, toRTP(p))
 		}
+	}
+	pending := make([]bool, len(recoverable))
+	for i := range pending {
+		pending[i] = true
 	}
 	var arrivals []arrival
 	for _, p := range delivered {
 		arrivals = append(arrivals, arrival{seq: p.Seq, pkt: toRTP(p)})
-		// Emit any retransmit whose delay has elapsed relative to this
-		// packet's sequence.
-		for rs, rp := range recovery {
-			if int16(p.Seq-rs) >= 8 {
-				arrivals = append(arrivals, arrival{seq: rs, pkt: rp})
-				delete(recovery, rs)
+		// Retransmits whose 8-packet delay has elapsed relative to this
+		// packet's sequence arrive now, in sequence order.
+		for i, rp := range recoverable {
+			if pending[i] && int16(p.Seq-rp.Seq) >= 8 {
+				arrivals = append(arrivals, arrival{seq: rp.Seq, pkt: rp})
+				pending[i] = false
 			}
 		}
 	}
-	for rs, rp := range recovery {
-		arrivals = append(arrivals, arrival{seq: rs, pkt: rp})
+	for i, rp := range recoverable {
+		if pending[i] {
+			arrivals = append(arrivals, arrival{seq: rp.Seq, pkt: rp})
+		}
 	}
 	out := make([]rtp.Packet, 0, len(stream.Packets))
 	for _, a := range arrivals {
