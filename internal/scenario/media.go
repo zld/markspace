@@ -72,19 +72,22 @@ func (r *run) writeSample(name string, data []byte) (string, error) {
 	return path, nil
 }
 
-// videoSpec builds a 30 fps CFR video track spec.
+// videoFrames is the fixed sample length: 20 seconds at 30 fps.
+const videoFrames = 600
+
+// videoSpec builds a 20-second, 30 fps CFR video track spec.
 func videoSpec(id uint32, keyEvery int) fixture.TrackSpec {
 	return fixture.TrackSpec{
 		ID: id, Kind: "video", Timescale: 90000, FrameDur: 3000,
-		Frames: 300, KeyEvery: keyEvery, SampleSize: 256, Width: 320, Height: 180,
+		Frames: videoFrames, KeyEvery: keyEvery, SampleSize: 256, Width: 320, Height: 180,
 	}
 }
 
-// audioSpec builds an audio track spec.
+// audioSpec builds a 20-second audio track spec (48 kHz, 1024-sample frames).
 func audioSpec(id uint32) fixture.TrackSpec {
 	return fixture.TrackSpec{
 		ID: id, Kind: "audio", Timescale: 48000, FrameDur: 1024,
-		Frames: 400, KeyEvery: 1, SampleSize: 128,
+		Frames: 938, KeyEvery: 1, SampleSize: 128,
 	}
 }
 

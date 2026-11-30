@@ -67,9 +67,11 @@ sample flags:
   other flags as for demo
 
 The demo writes generated inputs, cache and manifest under --out and prints
-one JSON object to stdout. It exits 0 when the clean and loss samples succeed.
-The sample command exits 0 when its scenario behaves as designed (success
-samples succeed, failure samples fail with located errors).
+one JSON object to stdout. It exits 0 only when the clean alignment and the
+loss recovery both succeed.
+The sample command runs one named sample and exits non-zero whenever that
+sample fails, so a corrupt or overlapping input is observably a failure even
+though its JSON carries located diagnostics.
 The fixtures command writes the wrap, drift, VFR, jitter/loss, truncated and
 overlap samples under --out and prints one JSON summary line.
 `)
@@ -204,17 +206,12 @@ func runSample(args []string) int {
 		fmt.Fprintf(os.Stderr, "mediasync: encode: %v\n", err)
 		return 1
 	}
-	// A success scenario must succeed; a failure scenario must fail with at
-	// least one located diagnostic, which is a designed outcome, not a bug.
-	if scenario.ExpectsSuccess(kind) {
-		if runErr != nil {
-			fmt.Fprintf(os.Stderr, "mediasync: sample failed: %v\n", runErr)
-			return 1
-		}
-		return 0
-	}
-	if runErr == nil || len(res.Errors) == 0 {
-		fmt.Fprintln(os.Stderr, "mediasync: failure sample did not report an error")
+	// A clean run exits 0. A failing run exits non-zero whether the failure
+	// is designed (a corrupt sample) or not; the JSON still carries the
+	// located diagnostics, so a failure sample is usable as evidence while
+	// the exit code stays honest.
+	if runErr != nil {
+		fmt.Fprintf(os.Stderr, "mediasync: sample failed: %v\n", runErr)
 		return 1
 	}
 	return 0

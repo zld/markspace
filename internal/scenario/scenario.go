@@ -135,16 +135,6 @@ func ParseKind(name string) (Kind, error) {
 	return "", mserr.New(mserr.Unsupported, "scenario.kind", "unknown scenario %q", name)
 }
 
-// ExpectsSuccess reports whether a clean outcome is required for kind.
-func ExpectsSuccess(kind Kind) bool {
-	switch kind {
-	case KindNormal, KindLoss, KindDrift:
-		return true
-	default:
-		return false
-	}
-}
-
 // ResumeAlign re-runs only the clean alignment from the checkpoint in
 // opts.OutDir (which must be the alignment subdirectory) and returns a result
 // carrying the manifest digest and duplicate count.

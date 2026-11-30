@@ -44,12 +44,12 @@ func TestCLIUnknownSample(t *testing.T) {
 	}
 }
 
-func TestCLISampleFailureExitsZero(t *testing.T) {
+func TestCLISampleFailureExitsNonZero(t *testing.T) {
 	dir := t.TempDir()
-	// A failure sample is a designed outcome: the command succeeds while
-	// the JSON carries a located error.
-	if code := run([]string{"sample", "--out", dir, "--scenario", "overlap"}); code != 0 {
-		t.Fatalf("overlap sample exit=%d", code)
+	// A corrupt or overlapping sample must fail observably: the process
+	// exits non-zero even though the JSON carries the located diagnostics.
+	if code := run([]string{"sample", "--out", dir, "--scenario", "overlap"}); code == 0 {
+		t.Fatalf("overlap sample should exit non-zero")
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "subs-en.srt"))
 	if err != nil {
