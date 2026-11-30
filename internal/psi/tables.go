@@ -5,6 +5,7 @@
 package psi
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"tsregress/internal/fault"
@@ -125,6 +126,9 @@ type Assembler struct {
 	order   []string          // deterministic iteration order
 	events  []fault.Event
 	ordinal uint64
+	// activations counts first-time and changed table versions, which is
+	// what the terminal summary reports as PSI versions.
+	activations int
 }
 
 type partial struct {
@@ -144,6 +148,31 @@ func NewAssembler(opts Options) *Assembler {
 	}
 }
 
+// FeedSection routes a transport payload to the assembler only when its PID
+// can carry a section this kernel interprets. The active PAT is consulted
+// for PMT PIDs, so a table that appears after its PAT is still assembled.
+func (a *Assembler) FeedSection(pid int, payload []byte, pusi, discont bool, ordinal uint64, offset int64) {
+	if pid != PIDPAT && pid != PIDCAT && pid != PIDTSDT && !a.isPMTPID(pid) {
+		return
+	}
+	a.Feed(pid, payload, pusi, discont, ordinal, offset)
+}
+
+// Pending returns the number of PIDs with a partially assembled section.
+func (a *Assembler) Pending() int {
+	n := 0
+	for _, p := range a.pending {
+		if len(p.buf) > 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// VersionCount returns how many table versions have become active,
+// including the first version of each table. Repeats are not counted.
+func (a *Assembler) VersionCount() int { return a.activations }
+
 // Events returns every PSI anomaly observed so far.
 func (a *Assembler) Events() []fault.Event {
 	out := make([]fault.Event, len(a.events))
@@ -156,6 +185,14 @@ func (a *Assembler) emit(ev fault.Event) {
 	if a.opts.OnEvent != nil {
 		a.opts.OnEvent(ev)
 	}
+}
+
+// EmitNew appends every not-yet-emitted event to dst and clears the
+// assembler's own list.
+func (a *Assembler) EmitNew(dst []fault.Event) []fault.Event {
+	dst = append(dst, a.events...)
+	a.events = a.events[:0]
+	return dst
 }
 
 // Tables returns all known table versions, oldest activation first, copied.
@@ -400,6 +437,7 @@ func tableKey(kind string, pid int, program uint16) string {
 // the same version is idempotent and produces no event.
 func (a *Assembler) activate(t *Table, ordinal uint64) {
 	key := tableKey(t.Kind, t.PID, t.Program)
+	a.activations++
 	if prev, ok := a.tables[key]; ok && prev.Active {
 		if prev.Version == t.Version {
 			return
@@ -456,6 +494,114 @@ func (a *Assembler) isPMTPID(pid int) bool {
 				}
 			}
 		}
+	}
+	return false
+}
+
+// tableDTO is the serialized form of a Table.
+type tableDTO struct {
+	Kind        string    `json:"kind"`
+	PID         int       `json:"pid"`
+	Version     uint8     `json:"version"`
+	Program     uint16    `json:"program"`
+	PCRPID      int       `json:"pcr_pid"`
+	Programs    []Program `json:"programs,omitempty"`
+	Streams     []Stream  `json:"streams,omitempty"`
+	FromOrdinal uint64    `json:"from_ordinal"`
+	ToOrdinal   uint64    `json:"to_ordinal"`
+	Active      bool      `json:"active"`
+	FromOffset  int64     `json:"from_offset"`
+}
+
+type assemblerState struct {
+	Version     int        `json:"v"`
+	Order       []string   `json:"order"`
+	Tables      []tableDTO `json:"tables"`
+	Actives     []string   `json:"actives"` // keys in order that are active
+	Activations int        `json:"activations"`
+}
+
+// Snapshot serializes the active table versions and their intervals. Partial
+// sections are intentionally not checkpointed: a checkpoint is taken at a
+// boundary where no section is in flight, and a resumed parser re-reads the
+// next section on its own.
+func (a *Assembler) Snapshot() ([]byte, error) {
+	st := assemblerState{Version: 1, Order: append([]string(nil), a.order...),
+		Activations: a.activations}
+	for _, k := range a.order {
+		t := a.tables[k]
+		if t == nil {
+			continue
+		}
+		st.Tables = append(st.Tables, tableDTO{
+			Kind: t.Kind, PID: t.PID, Version: t.Version, Program: t.Program,
+			PCRPID: t.PCRPID, Programs: t.Programs, Streams: t.Streams,
+			FromOrdinal: t.FromOrdinal, ToOrdinal: t.ToOrdinal,
+			Active: t.Active, FromOffset: t.FromOffset,
+		})
+		if t.Active {
+			st.Actives = append(st.Actives, k)
+		}
+	}
+	return json.Marshal(st)
+}
+
+// Restore replaces the assembler state with a snapshot.
+func (a *Assembler) Restore(b []byte) error {
+	var st assemblerState
+	if err := json.Unmarshal(b, &st); err != nil {
+		return fmt.Errorf("psi: restore: %w", err)
+	}
+	if st.Version != 1 {
+		return fmt.Errorf("psi: unsupported snapshot version %d", st.Version)
+	}
+	a.tables = make(map[string]*Table, len(st.Tables))
+	a.order = append([]string(nil), st.Order...)
+	a.activations = st.Activations
+	for _, d := range st.Tables {
+		t := &Table{
+			Kind: d.Kind, PID: d.PID, Version: d.Version, Program: d.Program,
+			PCRPID: d.PCRPID, Programs: d.Programs, Streams: d.Streams,
+			FromOrdinal: d.FromOrdinal, ToOrdinal: d.ToOrdinal,
+			Active: d.Active, FromOffset: d.FromOffset,
+		}
+		a.tables[tableKey(t.Kind, t.PID, t.Program)] = t
+	}
+	a.pending = make(map[int]*partial)
+	return nil
+}
+
+// ActivePCRPID returns the PCR PID of the active PMT for a program, or -1.
+func (a *Assembler) ActivePCRPID(program uint16) int {
+	for _, t := range a.tables {
+		if t.Kind == "PMT" && t.Active && t.Program == program {
+			return t.PCRPID
+		}
+	}
+	return -1
+}
+
+// ActiveVideoPID returns the PID of the first video elementary stream in the
+// active PMT for a program, or -1.
+func (a *Assembler) ActiveVideoPID(program uint16) int {
+	for _, t := range a.tables {
+		if t.Kind != "PMT" || !t.Active || t.Program != program {
+			continue
+		}
+		for _, s := range t.Streams {
+			if isVideoType(s.Type) {
+				return s.PID
+			}
+		}
+	}
+	return -1
+}
+
+// isVideoType reports whether a PMT stream type carries video.
+func isVideoType(t uint8) bool {
+	switch t {
+	case 0x01, 0x02, 0x10, 0x1B, 0x24, 0x33, 0x42, 0xD1, 0xEA:
+		return true
 	}
 	return false
 }

@@ -77,6 +77,12 @@ type Reorderer struct {
 	// nextUnwrapped tracks the frontier on a monotonic 64-bit sequence
 	// count so lost ranges stay comparable across 16-bit sequence wrap.
 	nextUnwrapped int64
+	// maxSeen is the highest unwrapped sequence number received so far. An
+	// arrival below it is genuinely out of order; an arrival above it that
+	// is merely ahead of the frontier is the far edge of a hole, and the
+	// hole itself is reported once as loss.
+	maxSeen int64
+	haveMax bool
 }
 
 // seqRange is a half-open run of sequence numbers declared lost.
@@ -141,6 +147,14 @@ func (r *Reorderer) emit(ev fault.Event) {
 	if r.opts.OnEvent != nil {
 		r.opts.OnEvent(ev)
 	}
+}
+
+// EmitNew appends every not-yet-emitted event to dst and clears the log, so
+// a checkpoint carries each event exactly once.
+func (r *Reorderer) EmitNew(dst []fault.Event) []fault.Event {
+	dst = append(dst, r.events...)
+	r.events = r.events[:0]
+	return dst
 }
 
 // adaptWindow adjusts waiting time in response to bandwidth drift. Higher
@@ -245,6 +259,15 @@ func (r *Reorderer) pruneLost() {
 	r.lostRanges = keep
 }
 
+// noteSeen records the highest sequence number observed in arrival order.
+func (r *Reorderer) noteSeen(s uint16) {
+	u := r.unwrapped(s)
+	if !r.haveMax || u > r.maxSeen {
+		r.maxSeen = u
+		r.haveMax = true
+	}
+}
+
 func (r *Reorderer) advanceFrontier(seq uint16) {
 	u := r.unwrapped(seq)
 	r.next = seq
@@ -290,18 +313,22 @@ func (r *Reorderer) Push(p *Packet) []Output {
 	}
 
 	if d < uint32(r.window) {
-		if d > 0 {
-			if _, dup := r.held[p.Seq]; dup {
-				r.stats.Duplicates++
-				r.emit(fault.Event{
-					Code: fault.CodeRTPDuplicate, Source: fault.SourceRTP, Severity: fault.SevInfo,
-					Recovery: fault.RecoveredNone, PacketOffset: p.Offset, Ordinal: p.Ordinal,
-					Span:   fault.Interval{Start: p.Ordinal, End: p.Ordinal + 1},
-					Detail: fmt.Sprintf("duplicate held seq %d", p.Seq),
-					Extra:  map[string]string{"seq": fmt.Sprintf("%d", p.Seq)},
-				})
-				return nil
-			}
+		if _, dup := r.held[p.Seq]; dup {
+			r.stats.Duplicates++
+			r.emit(fault.Event{
+				Code: fault.CodeRTPDuplicate, Source: fault.SourceRTP, Severity: fault.SevInfo,
+				Recovery: fault.RecoveredNone, PacketOffset: p.Offset, Ordinal: p.Ordinal,
+				Span:   fault.Interval{Start: p.Ordinal, End: p.Ordinal + 1},
+				Detail: fmt.Sprintf("duplicate held seq %d", p.Seq),
+				Extra:  map[string]string{"seq": fmt.Sprintf("%d", p.Seq)},
+			})
+			return nil
+		}
+		// A packet whose sequence number is below one already received is
+		// genuinely out of order; a packet merely ahead of the frontier is
+		// the far edge of a hole, which the hole report already covers.
+		u := r.unwrapped(p.Seq)
+		if r.haveMax && u < r.maxSeen {
 			r.stats.Reordered++
 			r.emit(fault.Event{
 				Code: fault.CodeRTPReordered, Source: fault.SourceRTP, Severity: fault.SevInfo,
@@ -311,6 +338,7 @@ func (r *Reorderer) Push(p *Packet) []Output {
 				Extra:  map[string]string{"seq": fmt.Sprintf("%d", p.Seq), "ahead": fmt.Sprintf("%d", d)},
 			})
 		}
+		r.noteSeen(p.Seq)
 		r.held[p.Seq] = p
 		r.drainContiguous()
 		r.expireWindow()
@@ -322,6 +350,7 @@ func (r *Reorderer) Push(p *Packet) []Output {
 	// then commit p and reopen the frontier after it.
 	// Commit any held packets below p first so the remaining hole can be
 	// declared lost without covering data we actually have.
+	r.noteSeen(p.Seq)
 	r.advanceTo(p.Seq, true)
 	r.declareLost(r.next, p.Seq, p, fmt.Sprintf("window %d exceeded", r.window))
 	r.commit(p, 0)

@@ -58,6 +58,9 @@ type Packet struct {
 	Raw []byte
 }
 
+// Scrambled returns the transport scrambling control value.
+func (p Packet) Scrambled() uint8 { return p.Scramble }
+
 // ScanOptions configure the reader.
 type ScanOptions struct {
 	OnEvent func(fault.Event)
@@ -104,6 +107,18 @@ func NewScanner(opts ScanOptions) *Scanner {
 	s := &Scanner{opts: opts, nextUID: opts.BaseOrdinal}
 	s.res.FirstOffset = -1
 	return s
+}
+
+// Buffered returns the number of bytes held but not yet parsed. A checkpoint
+// may only be taken when this is zero.
+func (s *Scanner) Buffered() int { return len(s.buf) }
+
+// EmitNew appends every not-yet-emitted event to dst and clears the
+// scanner's own list.
+func (s *Scanner) EmitNew(dst []fault.Event) []fault.Event {
+	dst = append(dst, s.res.Events...)
+	s.res.Events = s.res.Events[:0]
+	return dst
 }
 
 // Result returns the running summary. Events are included.

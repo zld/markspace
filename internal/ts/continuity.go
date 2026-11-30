@@ -88,6 +88,14 @@ func (c *Continuity) emit(ev fault.Event) {
 	}
 }
 
+// EmitNew appends every not-yet-emitted event to dst and clears the
+// analyzer's own list, so checkpoints carry each event exactly once.
+func (c *Continuity) EmitNew(dst []fault.Event) []fault.Event {
+	dst = append(dst, c.events...)
+	c.events = c.events[:0]
+	return dst
+}
+
 // Observe inspects one packet. Packets that are not synchronized or have an
 // undeterminable PID are skipped here; the scanner already recorded them.
 func (c *Continuity) Observe(p Packet) {

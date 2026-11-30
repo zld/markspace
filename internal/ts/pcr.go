@@ -42,6 +42,7 @@ type PCRAnalyzer struct {
 	events  []fault.Event
 	lastNS  int64
 	seen    bool
+	adopted bool
 }
 
 // NewPCRAnalyzer returns an analyzer for pcrPID.
@@ -53,6 +54,21 @@ func NewPCRAnalyzer(pcrPID int, opts ScanOptions) *PCRAnalyzer {
 	}
 }
 
+// AdoptPID locks the analyzer onto pid if it has not yet accepted a sample.
+// The engine calls this for the first PCR-carrying packet, which is more
+// reliable than trusting a PMT that may arrive later in the stream.
+func (a *PCRAnalyzer) AdoptPID(pid int) bool {
+	if len(a.samples) > 0 || a.adopted {
+		return a.pid == pid
+	}
+	a.pid = pid
+	a.adopted = true
+	return true
+}
+
+// PID returns the PID the analyzer is locked to.
+func (a *PCRAnalyzer) PID() int { return a.pid }
+
 // Stats returns the running counters.
 func (a *PCRAnalyzer) Stats() PCRStats { return a.stats }
 
@@ -61,6 +77,14 @@ func (a *PCRAnalyzer) Events() []fault.Event {
 	out := make([]fault.Event, len(a.events))
 	copy(out, a.events)
 	return out
+}
+
+// EmitNew appends every not-yet-emitted event to dst and clears the
+// analyzer's own list.
+func (a *PCRAnalyzer) EmitNew(dst []fault.Event) []fault.Event {
+	dst = append(dst, a.events...)
+	a.events = a.events[:0]
+	return dst
 }
 
 // Samples returns a copy of every accepted sample in order.
@@ -137,6 +161,7 @@ func (a *PCRAnalyzer) Observe(p Packet) bool {
 		})
 	}
 	a.seen = true
+	a.adopted = true
 	a.lastNS = ns
 	a.samples = append(a.samples, PCRSample{
 		Ordinal: p.Ordinal, Offset: p.Offset, PID: p.PID,

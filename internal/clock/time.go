@@ -78,6 +78,18 @@ func NewUnwrapper(mod uint64, rate int64) *Unwrapper {
 // Modulus returns the wrapping period in ticks.
 func (u *Unwrapper) Modulus() uint64 { return u.mod }
 
+// State returns the unexported unwrapping state so it can be checkpointed.
+func (u *Unwrapper) State() (acc, lastRaw uint64, started bool) {
+	return u.acc, u.lastRaw, u.started
+}
+
+// SetState restores state produced by State.
+func (u *Unwrapper) SetState(acc, lastRaw uint64, started bool) {
+	u.acc = acc
+	u.lastRaw = lastRaw
+	u.started = started
+}
+
 // Unwrap feeds one raw timestamp and returns its monotonic unwrapped value
 // in ticks along with the event kind:
 //

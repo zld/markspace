@@ -203,21 +203,67 @@ func injectPSIVersion(pkts [][]byte) {
 }
 
 // findSections returns packet indices that start a section with tableID.
+// A PAT is only accepted on PID 0. A PMT is only accepted on a PID that the
+// most recent PAT names as a program map PID, which prevents a payload byte
+// that happens to equal 0x02 from being mistaken for a PMT.
 func findSections(pkts [][]byte, tableID byte) []int {
+	pmtPIDs := map[int]bool{}
+	if tableID == 0x02 {
+		pmtPIDs = patPIDs(pkts)
+	}
 	var out []int
 	for i, raw := range pkts {
 		p := tsPacket{raw}
 		if !p.pusi() {
 			continue
 		}
+		if tableID == 0x00 && p.pid() != 0 {
+			continue
+		}
+		if tableID == 0x02 && !pmtPIDs[p.pid()] {
+			continue
+		}
 		pl := p.payload()
 		if len(pl) < 4 {
 			continue
 		}
-		if pl[1] != tableID {
+		ptr := int(pl[0])
+		start := 1 + ptr
+		if start+3 > len(pl) || pl[start] != tableID {
 			continue
 		}
 		out = append(out, i)
+	}
+	return out
+}
+
+// patPIDs returns the program map PIDs named by the first valid PAT.
+func patPIDs(pkts [][]byte) map[int]bool {
+	out := map[int]bool{}
+	for i, raw := range pkts {
+		p := tsPacket{raw}
+		if p.pid() != 0 || !p.pusi() {
+			continue
+		}
+		pl := p.payload()
+		if len(pl) < 12 || pl[1] != 0x00 {
+			continue
+		}
+		sec := pl[1:]
+		length := int(sec[1]&0x0F)<<8 | int(sec[2])
+		if 3+length > len(sec) {
+			continue
+		}
+		body := sec[8 : 3+length-4]
+		for j := 0; j+4 <= len(body); j += 4 {
+			prog := uint16(body[j])<<8 | uint16(body[j+1])
+			if prog == 0 {
+				continue
+			}
+			out[int(body[j+2]&0x1F)<<8|int(body[j+3])] = true
+		}
+		_ = i
+		return out
 	}
 	return out
 }
