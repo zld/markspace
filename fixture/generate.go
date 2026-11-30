@@ -23,6 +23,9 @@ type TrackSpec struct {
 	// starts on a keyframe.
 	KeyEvery int
 	Title    string
+	// FrameOffset delays every fragment base time by this many frames,
+	// modelling a rendition that started late.
+	FrameOffset int
 }
 
 // FragmentMeta describes one generated moof+mdat pair for test assertions.
@@ -77,6 +80,9 @@ func BuildRepresentation(spec TrackSpec, rng *RNG) Built {
 		frames := synthFrames(spec, start, n, sync, rng)
 		payload := concat(frames...)
 		base := uint64(start) * uint64(spec.FrameDur)
+		if spec.FrameOffset > 0 {
+			base += uint64(spec.FrameOffset) * uint64(spec.FrameDur)
+		}
 		moof := buildMoof(spec, seq, base, n, sync, frames)
 		patchDataOffset(moof, int32(len(moof)+8)) // mdat follows with an 8-byte header
 		built.Fragments = append(built.Fragments, FragmentMeta{
@@ -134,7 +140,7 @@ func matrix() []byte {
 // buildMoov writes a one-track movie header. The stbl carries an empty sample
 // table (fragmented presentation) and a real stsd/avc1 entry for video.
 func buildMoov(spec TrackSpec) []byte {
-	dur := uint64(spec.Frames) * uint64(spec.FrameDur)
+	dur := uint64(spec.Frames+spec.FrameOffset) * uint64(spec.FrameDur)
 	mvhd := fullBox("mvhd", 0, 0, concat(
 		u32(0), u32(0), u32(spec.Timescale), u32(uint32(dur)),
 		u32(0x00010000), []byte{1, 0}, make([]byte, 10), matrix(),
@@ -343,4 +349,35 @@ func (r *RNG) IntN(n int) int {
 		return 0
 	}
 	return int(r.Next() % uint64(n))
+}
+
+// EmsgEvent describes one DASH in-band event to append to a file.
+type EmsgEvent struct {
+	Timescale uint32
+	Start     uint64
+	Duration  uint32
+	Scheme    string
+	Value     string
+	Message   []byte
+}
+
+// AppendEmsgs returns data with one emsg box per event appended after the last
+// box. Events therefore never sit between a moof and its mdat, so fragment
+// parsing is unaffected while metadata carriage is realistic.
+func AppendEmsgs(data []byte, events []EmsgEvent) []byte {
+	out := append([]byte(nil), data...)
+	for _, e := range events {
+		payload := []byte{1, 0, 0, 0} // version 1
+		payload = append(payload, u32(e.Timescale)...)
+		payload = append(payload, u64(e.Start)...)
+		payload = append(payload, u32(e.Duration)...)
+		payload = append(payload, u32(1)...) // id
+		payload = append(payload, e.Scheme...)
+		payload = append(payload, 0)
+		payload = append(payload, e.Value...)
+		payload = append(payload, 0)
+		payload = append(payload, e.Message...)
+		out = append(out, boxOf("emsg", payload)...)
+	}
+	return out
 }

@@ -41,6 +41,8 @@ type JobResult struct {
 	Changed      []string
 	Latencies    []float64
 	Loss         media.LossReport
+	Sync         SyncReport
+	Metadata     MetadataSummary
 	Stopped      bool
 }
 
@@ -164,11 +166,19 @@ func Run(cfg JobConfig, store *index.Store, cp *index.Checkpoint, cache *index.C
 	issues.Add(lossIssues...)
 	res.Loss = loss
 
+	syncRep := MeasureSync(final, reps)
+	res.Sync = syncRep
+	res.Metadata = SummariseMetadata(prepared)
 	sum := Summary{
 		IndexReused:  res.IndexReused,
 		LossRecovery: loss.RecoveryRate,
 		LatencyP95MS: p95(res.Latencies),
-		AVSyncMS:     avSyncMS(prepared),
+		AVSyncMS:     syncRep.MaxABSDiffMS,
+	}
+	if sum.AVSyncMS == 0 {
+		// No metadata events means there is nothing to be out of sync with;
+		// report 0 rather than an artificial failure.
+		sum.AVSyncMS = 0
 	}
 	if loss.Received == 0 {
 		sum.LossRecovery = 1

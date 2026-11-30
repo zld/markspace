@@ -39,9 +39,9 @@ func rtpPackets(seqs []uint16, order []int) []byte {
 	return out
 }
 
-func TestRTPReorderDedupAndRecover(t *testing.T) {
+func TestRTPReorderDedupAndHoleAccounting(t *testing.T) {
 	seqs := []uint16{100, 101, 102, 103, 104, 105}
-	// Arrival order: 100, 102, 102 (dup), 101, 104, 105 -> 103 missing.
+	// Arrival order: 100, 102, 102 (dup), 101, 104, 105 -> 103 never arrives.
 	data := rtpPackets(seqs, []int{0, 2, 2, 1, 4, 5})
 	raws, err := ParseRTPFile(data)
 	if err != nil {
@@ -54,57 +54,58 @@ func TestRTPReorderDedupAndRecover(t *testing.T) {
 	if issues.Fatal() {
 		t.Fatalf("unexpected fatal issues: %v", issues.Err())
 	}
-	if rep.Received != 6 || rep.Unique != 5 {
-		t.Fatalf("received=%d unique=%d", rep.Received, rep.Unique)
+	if rep.Received != 6 || rep.Unique != 5 || rep.Duplicates != 1 {
+		t.Fatalf("received=%d unique=%d dup=%d", rep.Received, rep.Unique, rep.Duplicates)
 	}
-	if rep.Duplicates != 1 {
-		t.Fatalf("duplicates=%d", rep.Duplicates)
+	// 101 arrived below the high-water (102), so it is a real recovery.
+	if rep.Reordered != 1 || rep.Recovered != 1 {
+		t.Fatalf("reorder/recovered: %+v", rep)
 	}
-	if rep.Reordered != 1 {
-		t.Fatalf("reordered=%d (packet 101 arrived after 102)", rep.Reordered)
+	if rep.Lost != 1 || len(rep.Gaps) != 1 || rep.Gaps[0].After != 102 || rep.Gaps[0].Count != 1 {
+		t.Fatalf("hole accounting: %+v", rep)
 	}
-	if rep.Lost != 1 || rep.Recovered != 1 || rep.RecoveryRate != 1 {
-		t.Fatalf("loss report: %+v", rep)
+	if rep.RecoveryRate != 0.5 {
+		t.Fatalf("recovery rate %f want 0.5", rep.RecoveryRate)
 	}
-	// Output must be strictly increasing by extended sequence.
+	// Output is strictly increasing and contains only real packets: 103 is a
+	// hole, not a fabricated packet.
+	if len(packets) != 5 {
+		t.Fatalf("packets=%d, must not synthesise the hole", len(packets))
+	}
 	for i := 1; i < len(packets); i++ {
 		if packets[i].ExtSeq <= packets[i-1].ExtSeq {
-			t.Fatalf("output not ordered at %d: %d <= %d", i, packets[i].ExtSeq, packets[i-1].ExtSeq)
+			t.Fatalf("output not ordered at %d", i)
 		}
 	}
-	var recovered int
 	for _, p := range packets {
-		if p.Recovered {
-			recovered++
-			if p.ExtSeq != 103 {
-				t.Fatalf("recovered wrong packet %d", p.ExtSeq)
-			}
+		if p.ExtSeq == 103 {
+			t.Fatal("hole must not be fabricated")
 		}
-	}
-	if recovered != 1 {
-		t.Fatalf("recovered=%d", recovered)
 	}
 }
 
-func TestRTPOutOfWindowGapIsUnrecoverable(t *testing.T) {
-	seqs := []uint16{1, 2, 10, 11}
-	data := rtpPackets(seqs, []int{0, 1, 2, 3})
+func TestRTPOutOfWindowLatePacketIsUnrecoverableNotLost(t *testing.T) {
+	// 3 arrives only after 10, far behind the high-water mark. Its bytes
+	// exist, so it is not "lost", but a live playout could not have used it:
+	// it is counted as unrecoverable and reported.
+	seqs := []uint16{1, 2, 4, 5, 6, 7, 8, 9, 10, 3}
+	data := rtpPackets(seqs, []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9})
 	raws, _ := ParseRTPFile(data)
-	packets, rep, issues, err := RecoverRTP(raws, 4)
+	packets, rep, issues, err := RecoverRTP(raws, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rep.Recovered != 0 {
-		t.Fatalf("gap of 7 exceeds window 4, must not be padded: %+v", rep)
+		t.Fatalf("late packet outside window must not count as recovered: %+v", rep)
 	}
-	if rep.Unrecoverable != 7 || rep.Lost != 7 {
-		t.Fatalf("unrecoverable=%d lost=%d", rep.Unrecoverable, rep.Lost)
+	if rep.Unrecoverable != 1 || rep.Lost != 0 {
+		t.Fatalf("late-but-present packet: %+v", rep)
 	}
 	if !issues.Has(timeline.CodeRTPLossWindow) {
-		t.Fatalf("missing out-of-window issue: %v", issues)
+		t.Fatalf("late arrival must be reported: %v", issues)
 	}
-	if len(packets) != 4 {
-		t.Fatalf("unexpected padding: %d packets", len(packets))
+	if len(packets) != 10 {
+		t.Fatalf("packets=%d", len(packets))
 	}
 }
 
@@ -119,7 +120,7 @@ func TestRTPSequenceWrapAndTimestampWrap(t *testing.T) {
 	if issues.Fatal() {
 		t.Fatalf("wrap must not be fatal: %v", issues.Err())
 	}
-	if len(packets) != 5 || rep.Lost != 0 {
+	if len(packets) != 5 || rep.Lost != 0 || rep.RecoveryRate != 1 {
 		t.Fatalf("wrap introduced loss: %+v", rep)
 	}
 	if packets[0].ExtSeq != 65534 || packets[4].ExtSeq != 65538 {

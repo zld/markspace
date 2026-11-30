@@ -210,47 +210,6 @@ func frameDuration(tr media.Track) uint64 {
 	return uint64(keys[0])
 }
 
-// avSyncMS estimates A/V sync error from RTP captures alone: the difference
-// between the audio clock implied by the first packet and the video clock at
-// the same extended sequence position. Fixtures encode the truth in the packet
-// timestamps, so this measures transport defects, not codec drift.
-func avSyncMS(prepared []representationInput) float64 {
-	var worst float64
-	for _, pi := range prepared {
-		if len(pi.events) == 0 {
-			continue
-		}
-		// Events carry metadata timestamps; compare against the fragment grid.
-		for _, ev := range pi.events {
-			if ev.Kind != timeline.KindSEI {
-				continue
-			}
-			ms, err := ev.Start.Seconds()
-			if err != nil {
-				continue
-			}
-			// Nearest fragment boundary distance in milliseconds.
-			best := mathInf
-			for _, c := range pi.rep.Segments {
-				d, err := c.Start.Sub(ms)
-				if err != nil {
-					continue
-				}
-				v := d.Abs().Float() * 1000
-				if v < best {
-					best = v
-				}
-			}
-			if best > worst && best != mathInf {
-				worst = best
-			}
-		}
-	}
-	return worst
-}
-
-const mathInf = 1e300
-
 // maxFrameError returns the largest per-representation cut offset, in frames.
 func maxFrameError(rows []Segment, reps []media.Representation) (float64, error) {
 	byName := map[string]media.Representation{}
@@ -328,8 +287,9 @@ func recoverCaptures(cfg JobConfig) (media.LossReport, timeline.Issues) {
 		total.Recovered += rep.Recovered
 		total.Unrecoverable += rep.Unrecoverable
 	}
-	if total.Lost > 0 {
-		total.RecoveryRate = float64(total.Recovered) / float64(total.Lost)
+	denom := total.Recovered + total.Unrecoverable + total.Lost
+	if denom > 0 {
+		total.RecoveryRate = float64(total.Recovered) / float64(denom)
 	} else {
 		total.RecoveryRate = 1
 	}
