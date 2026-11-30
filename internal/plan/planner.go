@@ -254,9 +254,7 @@ func effectiveLayout(t manifest.Track, parsed *mp4.Layout) mergedLayout {
 	} else if t.Color != nil {
 		out.colorKnown = true
 	}
-	if out.width != 0 && t.FrameRate == "" {
-		out.frameRateSource = "manifest"
-	}
+	out.frameRateSource = "manifest"
 	return out
 }
 
@@ -318,12 +316,6 @@ func fitConstraints(cfg *Config, m *manifest.Manifest) error {
 		cfg.Constraints = append(cfg.Constraints, Constraint{
 			Name: "max_bitrate", Bound: fmt.Sprintf("%d", ceiling), Source: ceilingSource,
 			Detail: "no ceiling supplied; codec default applied and reported",
-		})
-	}
-	if cfg.Metrics.BudgetMs > 0 {
-		cfg.Constraints = append(cfg.Constraints, Constraint{
-			Name: "budget_ms", Bound: fmt.Sprintf("%d", cfg.Metrics.BudgetMs), Source: "cli",
-			Detail: "estimated encode time must fit",
 		})
 	}
 

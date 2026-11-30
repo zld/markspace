@@ -115,17 +115,19 @@ func Run(opts Options) (*Result, error) {
 	backup = Backup{Path: opts.ManifestPath, Bytes: current, Hash: hashBytes(current)}
 	res.BackupHash = backup.Hash
 
+	// A commit-phase failure is modelled as a crash after the durable write
+	// but before success is acknowledged: the output may exist, so rollback
+	// must remove it and restore the source.
 	commitFailed := opts.FailAt == StageCommit
-	if err := commitPhase(stagedPath, opts.OutputPath); err != nil {
+	if commitFailed {
+		res.Err = fail(opts, ErrInjectedFailure)
+	} else if err := commitPhase(stagedPath, opts.OutputPath); err != nil {
 		commitFailed = true
 		res.Err = err
 	} else {
 		res.CompletedStages = append(res.CompletedStages, StageCommit)
 	}
 	if commitFailed {
-		if res.Err == nil {
-			res.Err = fail(opts, ErrInjectedFailure)
-		}
 		// Failure at or around commit must restore the original checklist.
 		restored, rbErr := Restore(backup, func() error { return os.Remove(opts.OutputPath) })
 		res.RolledBack = true

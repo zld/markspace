@@ -81,9 +81,28 @@ type SampleSpec struct {
 	OOBChunkOffset uint64
 }
 
-// Media holds encoded fixture bytes.
+// Media holds encoded fixture bytes and the placement of every sample, so
+// callers can compute expected hashes without parsing the file back.
 type Media struct {
 	Bytes []byte
+	// Tracks records sample placement keyed by track id.
+	Tracks []PlacedTrack
+}
+
+// PlacedTrack lists the absolute byte ranges of one track's samples.
+type PlacedTrack struct {
+	ID      uint32
+	Samples []PlacedSample
+}
+
+// PlacedSample is one sample's location and timing.
+type PlacedSample struct {
+	Index    int
+	Offset   int64
+	Size     int64
+	DTS      int64
+	Duration int64
+	Sync     bool
 }
 
 // BuildAudio writes a self-contained audio-only MP4 file.
@@ -119,8 +138,9 @@ func build(audio *AudioTrack, video *VideoTrack, spec SampleSpec) (*Media, error
 	// Chunk layout: one chunk per sample keeps the offsets simple and makes
 	// out-of-range samples and sparse keyframes easy to reason about.
 	type pendingTrack struct {
-		box    *Box
-		offset []uint32
+		box     *Box
+		offset  []uint32
+		trackID uint32
 	}
 	var pending []*pendingTrack
 
@@ -135,7 +155,7 @@ func build(audio *AudioTrack, video *VideoTrack, spec SampleSpec) (*Media, error
 			return nil, err
 		}
 		trakBoxes = append(trakBoxes, trak)
-		pending = append(pending, &pendingTrack{box: trak, offset: offsets})
+		pending = append(pending, &pendingTrack{box: trak, offset: offsets, trackID: video.ID})
 	}
 	if audio != nil {
 		trak, offsets, err := buildTrak(trackParams{
@@ -148,7 +168,7 @@ func build(audio *AudioTrack, video *VideoTrack, spec SampleSpec) (*Media, error
 			return nil, err
 		}
 		trakBoxes = append(trakBoxes, trak)
-		pending = append(pending, &pendingTrack{box: trak, offset: offsets})
+		pending = append(pending, &pendingTrack{box: trak, offset: offsets, trackID: audio.ID})
 	}
 
 	ftyp := NewBox("ftyp")
@@ -203,7 +223,25 @@ func build(audio *AudioTrack, video *VideoTrack, spec SampleSpec) (*Media, error
 	out = append(out, ftyp.Bytes()...)
 	out = append(out, moovBytes...)
 	out = append(out, mdat.Bytes()...)
-	return &Media{Bytes: out}, nil
+
+	media := &Media{Bytes: out}
+	for i, pt := range pending {
+		placed := PlacedTrack{ID: pt.trackID}
+		dts := int64(0)
+		for j, rel := range real[i] {
+			placed.Samples = append(placed.Samples, PlacedSample{
+				Index:    j,
+				Offset:   int64(rel),
+				Size:     int64(spec.Sizes[j]),
+				DTS:      dts,
+				Duration: int64(spec.Deltas[j]),
+				Sync:     spec.Sync[j],
+			})
+			dts += int64(spec.Deltas[j])
+		}
+		media.Tracks = append(media.Tracks, placed)
+	}
+	return media, nil
 }
 
 func matrix() []byte {

@@ -57,6 +57,12 @@ type Segment struct {
 	DurationTicks int64 `json:"duration_ticks"`
 	// SHA256 is the expected digest of the segment bytes (hex).
 	SHA256 string `json:"sha256"`
+	// RTP carries optional RTP header-extension data associated with the
+	// segment, used to validate manifest-to-stream associations.
+	RTP *RTPExternal `json:"rtp,omitempty"`
+	// KeyframeSample is the decode-order index of the segment's opening
+	// random-access sample, when the segment starts at one.
+	KeyframeSample *int `json:"keyframe_sample,omitempty"`
 }
 
 // Track is one track's entry in a manifest.
