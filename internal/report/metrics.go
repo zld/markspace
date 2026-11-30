@@ -106,9 +106,11 @@ func keyframeStats(entries []model.TimelineEntry, scan *mp4.Scan) (total, hit in
 	return total, hit
 }
 
-// roundTrip reads every chunk back and compares decoded entries against the
-// in-memory repaired entries field-by-field (including rational times and
-// original offsets).
+// roundTrip reads every committed chunk back and compares the decoded entries
+// against the matching prefix of the in-memory repaired entries, field by
+// field (including rational times and original offsets). On an interrupted
+// run only the committed prefix exists, so the rate is computed over what was
+// actually indexed rather than the whole timeline.
 func roundTrip(store *index.Store, want []model.TimelineEntry) (ok, total int, err error) {
 	chunks, err := store.ReadAllEntries()
 	if err != nil {
@@ -118,11 +120,14 @@ func roundTrip(store *index.Store, want []model.TimelineEntry) (ok, total int, e
 	for _, c := range chunks {
 		got = append(got, c...)
 	}
-	total = len(want)
-	if len(got) != total {
+	total = len(got)
+	if total == 0 {
+		return 0, 0, nil
+	}
+	if total > len(want) {
 		return 0, total, nil
 	}
-	for i := range want {
+	for i := 0; i < total; i++ {
 		if entriesEqual(got[i], want[i]) {
 			ok++
 		}

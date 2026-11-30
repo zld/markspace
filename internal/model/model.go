@@ -45,6 +45,9 @@ type PacketRecord struct {
 	// ExtSeq is the extended (48-bit) sequence number assigned by the
 	// reorderer. It is zero before the packet passes through Reorderer.Push.
 	ExtSeq uint64
+	// ArrivalOrdinal is this packet's global position among all successfully
+	// read event-log records, shared with boundary records for ordering.
+	ArrivalOrdinal uint64
 }
 
 // Event is a single decoded event-log record.

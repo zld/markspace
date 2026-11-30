@@ -27,7 +27,7 @@ func normalSpec() TraceSpec {
 
 func TestScanValidFragmentedTrace(t *testing.T) {
 	var buf bytes.Buffer
-	seeker := newWriteSeeker(&buf)
+	seeker := NewWriteSeeker(&buf)
 	if err := WriteFragmented(seeker, normalSpec()); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestScanPreservesValidFragmentsOnCorruption(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	if err := WriteFragmented(newWriteSeeker(&buf), spec); err != nil {
+	if err := WriteFragmented(NewWriteSeeker(&buf), spec); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	scan, err := ScanTrace(bytes.NewReader(buf.Bytes()), "trace.mp4")
@@ -105,7 +105,7 @@ func TestScanInitOnlyTraceIsClean(t *testing.T) {
 	// An init segment (moov, no fragments) scans clean and yields no fragment.
 	empty := TraceSpec{TrackID: 3, Timescale: 8000, Handler: "soun"}
 	var eb bytes.Buffer
-	if err := WriteFragmented(newWriteSeeker(&eb), empty); err != nil {
+	if err := WriteFragmented(NewWriteSeeker(&eb), empty); err != nil {
 		t.Fatalf("write empty: %v", err)
 	}
 	scan, err := ScanTrace(bytes.NewReader(eb.Bytes()), "trace.mp4")
@@ -126,7 +126,7 @@ func TestScanInitOnlyTraceIsClean(t *testing.T) {
 func TestRoundTripDeterministic(t *testing.T) {
 	first := func() []Fragment {
 		var buf bytes.Buffer
-		if err := WriteFragmented(newWriteSeeker(&buf), normalSpec()); err != nil {
+		if err := WriteFragmented(NewWriteSeeker(&buf), normalSpec()); err != nil {
 			t.Fatal(err)
 		}
 		scan, err := ScanTrace(bytes.NewReader(buf.Bytes()), "trace.mp4")

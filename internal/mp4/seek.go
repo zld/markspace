@@ -12,7 +12,7 @@ type writeSeeker struct {
 	pos int64
 }
 
-func newWriteSeeker(b *bytes.Buffer) io.WriteSeeker {
+func NewWriteSeeker(b *bytes.Buffer) io.WriteSeeker {
 	return &writeSeeker{buf: b}
 }
 

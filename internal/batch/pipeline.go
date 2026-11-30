@@ -15,6 +15,14 @@ import (
 	"rtrepair/internal/rtp"
 )
 
+// EventDetail keeps the original offset of a notable packet-level event so
+// boundary-sample output can trace each count back to the raw record.
+type EventDetail struct {
+	Offset      int64
+	ExtendedSeq uint64
+	Line        int
+}
+
 // PipelineStats counters accumulated while consuming one event log.
 type PipelineStats struct {
 	Records      uint64
@@ -23,6 +31,9 @@ type PipelineStats struct {
 	Late         uint64
 	Gaps         uint64
 	Wraps        uint64
+	GapDetails   []EventDetail
+	WrapDetails  []EventDetail
+	DupDetails   []EventDetail
 	IngestErrors []*merrors.Error
 	Boundaries   []model.Boundary
 }
@@ -47,11 +58,13 @@ func Build(events io.Reader, eventsSource string, reorderWindow, aacSamples int,
 	keyframeByOrder, moofByOrder := buildAlignment(scan)
 
 	reader := ingest.NewReader(events, eventsSource)
-	var ordinal uint64
+	// recordOrdinal is the global arrival order over every successfully read
+	// record; packets and boundaries share it so boundary expiry comparisons
+	// use one consistent numbering regardless of reorder buffering.
+	var recordOrdinal uint64
 	emit := func(p *model.PacketRecord) {
-		tl.Packet(p, ordinal, p.ExtSeq)
+		tl.Packet(p, p.ArrivalOrdinal, p.ExtSeq)
 		st.Packets++
-		ordinal++
 	}
 
 	for {
@@ -73,30 +86,40 @@ func Build(events io.Reader, eventsSource string, reorderWindow, aacSamples int,
 			continue
 		}
 		st.Records++
+		recordOrdinal++
 
 		switch ev.Kind {
 		case model.KindRTP:
+			ev.Packet.ArrivalOrdinal = recordOrdinal
 			res := re.Push(ev.Packet)
 			if res.Wrap != nil {
 				st.Wraps++
+				st.WrapDetails = append(st.WrapDetails, EventDetail{
+					Offset: res.Wrap.Offset, ExtendedSeq: ev.Packet.ExtSeq, Line: ev.Packet.Line,
+				})
 			}
 			switch res.Outcome {
 			case rtp.OutcomeDuplicate:
-				st.Duplicates++
+				st.DupDetails = append(st.DupDetails, EventDetail{
+					Offset: ev.Packet.Offset, ExtendedSeq: ev.Packet.ExtSeq, Line: ev.Packet.Line,
+				})
 			case rtp.OutcomeLate:
 				st.Late++
 			}
 			for _, g := range res.NewGaps {
 				tl.AddGap(g)
 				st.Gaps++
+				st.GapDetails = append(st.GapDetails, EventDetail{
+					Offset: g.AtOffset, ExtendedSeq: g.ExtendedSeq,
+				})
 			}
 			for _, p := range res.Emitted {
 				emit(p)
 			}
 		case model.KindSourceSwitch:
-			tl.Boundary(merrors.ReasonSourceSwitch, ev.Source, ev.Offset, int64(st.Records))
+			tl.Boundary(merrors.ReasonSourceSwitch, ev.Source, ev.Offset, int64(recordOrdinal))
 		case model.KindClockRewind:
-			tl.Boundary(merrors.ReasonClockRewind, ev.Source, ev.Offset, int64(st.Records))
+			tl.Boundary(merrors.ReasonClockRewind, ev.Source, ev.Offset, int64(recordOrdinal))
 		}
 	}
 
@@ -104,6 +127,9 @@ func Build(events io.Reader, eventsSource string, reorderWindow, aacSamples int,
 	for _, g := range gaps {
 		tl.AddGap(g)
 		st.Gaps++
+		st.GapDetails = append(st.GapDetails, EventDetail{
+			Offset: g.AtOffset, ExtendedSeq: g.ExtendedSeq,
+		})
 	}
 	for _, p := range flushed {
 		emit(p)
@@ -111,8 +137,18 @@ func Build(events io.Reader, eventsSource string, reorderWindow, aacSamples int,
 
 	entries, bounds := tl.Finish()
 	st.Boundaries = bounds
-	st.Duplicates += re.Duplicates()
-	st.Late += re.Late()
+	// Counters come from the reorderer's single source of truth; the per-event
+	// slices above only retain traceback details, so no double counting occurs.
+	st.Duplicates = re.Duplicates()
+	st.Wraps = re.Wraps()
+	if st.Late == 0 {
+		st.Late = re.Late()
+	} else {
+		st.Late += re.Late()
+	}
+	// Gaps were counted as they were finalized; keep the reorderer total as
+	// the authoritative count and detail entries as the traceback list.
+	st.Gaps = re.Gaps()
 
 	applyAlignment(entries, keyframeByOrder, moofByOrder)
 	return &BuildResult{Entries: entries, Boundaries: bounds, Scan: scan, Stats: st}, nil

@@ -27,7 +27,7 @@ func corruptDataOffset(t *testing.T, data []byte) []byte {
 
 func TestScanRejectsOutOfRangeFragment(t *testing.T) {
 	var buf bytes.Buffer
-	if err := WriteFragmented(newWriteSeeker(&buf), normalSpec()); err != nil {
+	if err := WriteFragmented(NewWriteSeeker(&buf), normalSpec()); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	corrupt := corruptDataOffset(t, buf.Bytes())
