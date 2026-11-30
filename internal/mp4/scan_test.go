@@ -1,0 +1,182 @@
+package mp4
+
+import (
+	"bytes"
+	"testing"
+
+	"mediasync/internal/clock"
+	"mediasync/internal/fixture"
+	"mediasync/internal/mserr"
+)
+
+func videoSpec(frames int) fixture.TrackSpec {
+	return fixture.TrackSpec{
+		ID: 1, Kind: "video", Timescale: 90000, FrameDur: 3000,
+		Frames: frames, KeyEvery: 30, SampleSize: 200, Width: 320, Height: 180,
+	}
+}
+
+func scanBytes(t *testing.T, data []byte) (*Timeline, error) {
+	t.Helper()
+	return Scan(bytes.NewReader(data), clock.Canonical, DefaultLimits())
+}
+
+func TestScanProgressive(t *testing.T) {
+	data, err := fixture.GenerateMP4(fixture.MP4Options{
+		Tracks:        []fixture.TrackSpec{videoSpec(60)},
+		Seed:          1,
+		StartWithMoov: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tl, err := scanBytes(t, data)
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if len(tl.Tracks) != 1 {
+		t.Fatalf("tracks=%d", len(tl.Tracks))
+	}
+	tr := tl.Tracks[0]
+	if tr.Kind != KindVideo || tr.ID != 1 || tr.Timescale != 90000 {
+		t.Fatalf("track=%+v", tr)
+	}
+	if len(tr.Samples) != 60 {
+		t.Fatalf("samples=%d", len(tr.Samples))
+	}
+	// 30 fps CFR: frame 0 at 0, frame 1 at 3000 ticks.
+	if tr.Samples[0].Decode != 0 || tr.Samples[1].Decode != 3000 {
+		t.Fatalf("sample times %d %d", tr.Samples[0].Decode, tr.Samples[1].Decode)
+	}
+	// Keyframes at samples 0, 30.
+	kf := tr.Keyframes()
+	if len(kf) != 2 || kf[0] != 0 || kf[1] != 90000 {
+		t.Fatalf("keyframes=%v", kf)
+	}
+	if !tl.FastStart {
+		t.Fatalf("expected fast start")
+	}
+	// Sample offsets should point inside mdat and increase.
+	if tr.Samples[0].Offset <= 0 {
+		t.Fatalf("offset not resolved: %d", tr.Samples[0].Offset)
+	}
+}
+
+func TestScanVFRUsesRealDurations(t *testing.T) {
+	data, err := fixture.GenerateMP4(fixture.MP4Options{
+		Tracks:        []fixture.TrackSpec{videoSpec(30)},
+		Seed:          2,
+		VFR:           true,
+		StartWithMoov: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tl, err := scanBytes(t, data)
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	samples := tl.Tracks[0].Samples
+	// Cadence: each third frame is 1.5 periods (4500 ticks instead of 3000).
+	// Frame 2 starts after 3000+3000, frame 3 after +4500.
+	if samples[2].Decode != 6000 {
+		t.Fatalf("frame2 decode=%d", samples[2].Decode)
+	}
+	if samples[3].Decode != 10500 {
+		t.Fatalf("frame3 decode=%d want 10500", samples[3].Decode)
+	}
+}
+
+func TestScanFragmented(t *testing.T) {
+	data, err := fixture.GenerateMP4(fixture.MP4Options{
+		Tracks:         []fixture.TrackSpec{videoSpec(25)},
+		Seed:           3,
+		Fragmented:     true,
+		FragmentFrames: 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tl, err := scanBytes(t, data)
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if !tl.Fragmented {
+		t.Fatalf("expected fragmented")
+	}
+	tr := tl.Tracks[0]
+	if len(tr.Samples) != 25 {
+		t.Fatalf("samples=%d", len(tr.Samples))
+	}
+	// First sample decode 0; samples 0,30.. none here; key every 30 so only
+	// sample 0 is a keyframe.
+	if tr.Samples[0].Composition != 0 {
+		t.Fatalf("first comp=%d", tr.Samples[0].Composition)
+	}
+	if !tr.Samples[0].Keyframe {
+		t.Fatalf("first sample should be keyframe")
+	}
+	if tr.Samples[1].Keyframe {
+		t.Fatalf("sample 1 should not be keyframe")
+	}
+}
+
+func TestScanTruncated(t *testing.T) {
+	full, err := fixture.GenerateMP4(fixture.MP4Options{
+		Tracks:        []fixture.TrackSpec{videoSpec(60)},
+		Seed:          4,
+		StartWithMoov: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut := full[:len(full)-40]
+	tl, err := scanBytes(t, cut)
+	if err == nil {
+		t.Fatalf("expected truncation error, timeline=%+v", tl)
+	}
+	if !mserr.HasCode(err, mserr.TruncatedInput) {
+		t.Fatalf("expected TruncatedInput, got %v", err)
+	}
+	e, _ := mserr.From(err)
+	if !e.HasByte {
+		t.Fatalf("truncation should carry a byte offset: %v", e)
+	}
+	if tl != nil {
+		t.Fatalf("truncated input must not produce a timeline")
+	}
+}
+
+func TestScanRejectsGarbage(t *testing.T) {
+	data := bytes.Repeat([]byte{0xff}, 100)
+	if _, err := scanBytes(t, data); err == nil {
+		t.Fatalf("expected error for garbage")
+	}
+}
+
+func TestScanAudioAndVideoTwoTracks(t *testing.T) {
+	data, err := fixture.GenerateMP4(fixture.MP4Options{
+		Tracks: []fixture.TrackSpec{
+			videoSpec(20),
+			{ID: 2, Kind: "audio", Timescale: 48000, FrameDur: 1024, Frames: 40, SampleSize: 120},
+		},
+		Seed:          5,
+		StartWithMoov: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tl, err := scanBytes(t, data)
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if len(tl.Tracks) != 2 {
+		t.Fatalf("tracks=%d", len(tl.Tracks))
+	}
+	if tl.Tracks[0].Kind != KindVideo || tl.Tracks[1].Kind != KindAudio {
+		t.Fatalf("kinds %v %v", tl.Tracks[0].Kind, tl.Tracks[1].Kind)
+	}
+	if tl.Tracks[1].Name != "audio:2" {
+		t.Fatalf("name=%s", tl.Tracks[1].Name)
+	}
+}
