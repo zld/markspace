@@ -132,10 +132,12 @@ func generateAll(dir string) (fixture.Report, error) {
 		rep.Representations = append(rep.Representations, res)
 	}
 
+	// The truncated fragment sits in the middle so the demo shows later
+	// fragments still parsing across a retained time gap.
 	badMdat := fixture.Spec{
-		Name:          "truncated-mdat",
-		FragmentCount: 4,
-		CorruptMdat:   true,
+		Name:              "truncated-mdat",
+		FragmentCount:     4,
+		TruncateFragments: []int{1},
 		Tracks: []fixture.Track{
 			{ID: 1, Timescale: 90000, Handler: "vide", Width: 320, Height: 180,
 				Color:          &fixture.Color{Primaries: 1, Transfer: 1, Matrix: 1},

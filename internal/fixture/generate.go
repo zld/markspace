@@ -62,6 +62,11 @@ type Spec struct {
 	FragmentColors []FragmentColor
 	// CorruptMdat shortens the final mdat payload so its trun overruns it.
 	CorruptMdat bool
+	// TruncateFragments names fragment indexes whose mdat payload is
+	// shortened, so their trun overruns the available bytes. Unlike
+	// CorruptMdat it can target a fragment in the middle of the file, which
+	// exercises recovery of later fragments across a retained time gap.
+	TruncateFragments []int
 	// Timescale0 writes an mdhd with timescale 0 on the first audio track,
 	// or on the first track when there is no audio.
 	Timescale0 bool
@@ -120,18 +125,13 @@ func Build(spec Spec) ([]byte, Result, error) {
 		if v, ok := spec.SequenceOverrides[i]; ok {
 			seq = v
 		}
-		truncate := spec.CorruptMdat && i == spec.FragmentCount-1
-		writeFragment(&out, spec, i, seq, truncate)
+		writeFragment(&out, spec, i, seq, spec.truncates(i))
 	}
 
 	res.Name = spec.Name
 	res.Fragments = spec.FragmentCount
-	if spec.CorruptMdat {
-		res.CorruptFragments = 1
-		res.RecoveredFragments = spec.FragmentCount - 1
-	} else {
-		res.RecoveredFragments = spec.FragmentCount
-	}
+	res.CorruptFragments = spec.corruptCount()
+	res.RecoveredFragments = spec.FragmentCount - res.CorruptFragments
 	for _, t := range spec.Tracks {
 		res.TrackIDs = append(res.TrackIDs, t.ID)
 		if t.Handler == "vide" && res.Timescale == 0 {
@@ -156,6 +156,33 @@ func WriteReport(dir string, rep Report) error {
 		return fault.Wrap(fault.StageGenerate, fault.ReasonIO, 0, err)
 	}
 	return os.WriteFile(filepath.Join(dir, "report.json"), append(data, '\n'), 0o644)
+}
+
+// truncates reports whether a fragment's mdat payload is shortened.
+func (s Spec) truncates(index int) bool {
+	if s.CorruptMdat && index == s.FragmentCount-1 {
+		return true
+	}
+	for _, idx := range s.TruncateFragments {
+		if idx == index {
+			return true
+		}
+	}
+	return false
+}
+
+// corruptCount counts distinct corrupted fragment indexes.
+func (s Spec) corruptCount() int {
+	seen := map[int]bool{}
+	if s.CorruptMdat && s.FragmentCount > 0 {
+		seen[s.FragmentCount-1] = true
+	}
+	for _, idx := range s.TruncateFragments {
+		if idx >= 0 && idx < s.FragmentCount {
+			seen[idx] = true
+		}
+	}
+	return len(seen)
 }
 
 func box(typ string, payload []byte) []byte {

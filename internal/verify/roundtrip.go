@@ -151,7 +151,10 @@ func verifyGroup(g Group, groupName string, exp Expected) (GroupReport, error) {
 		if err != nil {
 			return rep, err
 		}
-		recovered[r.Name] = countRecoveredFragments(g.Manifest, r.Name)
+		// Recovered fragments are those the parser kept in this
+		// representation; a corrupted fragment is isolated and absent while
+		// later fragments still parse.
+		recovered[r.Name] = len(second.Fragments)
 		tr := second.Init.Track(r.VideoTrackID)
 		if tr == nil {
 			rep.Failures = append(rep.Failures, "missing video track for "+r.Name)
@@ -253,18 +256,6 @@ func verifyGroup(g Group, groupName string, exp Expected) (GroupReport, error) {
 		rep.Failures = append(rep.Failures, "segment hash match below 100%")
 	}
 	return rep, nil
-}
-
-// countRecoveredFragments counts distinct fragment indexes that appear in a
-// representation's segment hashes; isolated fragments leave no hash.
-func countRecoveredFragments(m *manifest.Manifest, repName string) int {
-	seen := map[int]bool{}
-	for _, seg := range m.Segments {
-		for _, fh := range seg.FragmentHash[repName] {
-			seen[fh.Index] = true
-		}
-	}
-	return len(seen)
 }
 
 // Group is one manifest plus the inputs it was built from.

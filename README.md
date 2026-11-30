@@ -53,8 +53,9 @@ go run ./cmd/avcheck verify   --in .tmp/input --out .tmp/result
 - `normal/` — two representations (`rep-360p`, `rep-720p`) whose
   fragments carry an mfhd sequence gap, a tfdt regression, different
   channel layouts and sample rates, and conflicting color metadata.
-- `corrupt/` — one representation with a truncated `mdat` and one with an
-  invalid (zero) `timescale`.
+- `corrupt/` — one representation whose middle fragment has a truncated
+  `mdat` (so the isolated fragment leaves a retained gap and later
+  fragments still parse) and one with an invalid (zero) `timescale`.
 
 `process` writes one `manifest.json` per group under `.tmp/result`.
 `verify` writes `.tmp/result/verify.json` and prints:
