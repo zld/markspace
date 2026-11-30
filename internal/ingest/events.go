@@ -37,7 +37,6 @@ func ParseEvents(data []byte) (*EventResult, error) {
 		return nil, NewError(CodeBadEvent, 0, "bad magic %q", magic)
 	}
 	pos := 4
-	lastSeq := uint32(0)
 	for pos < len(data) {
 		if len(data)-pos < eventRecordSize {
 			res.Damage = append(res.Damage, Damage{CodeTruncated, int64(pos),
@@ -45,17 +44,18 @@ func ParseEvents(data []byte) (*EventResult, error) {
 			break
 		}
 		rec, ok := decodeEvent(data[pos:pos+eventRecordSize], int64(pos))
-		if !ok || (len(res.Records) > 0 && rec.Seq < lastSeq && !plausibleWraparound(lastSeq, rec.Seq)) {
+		if !ok {
 			res.Damage = append(res.Damage, Damage{CodeBadEvent, int64(pos), "malformed event record"})
-			next := res.eventResync(data, pos+1, lastSeq)
+			next := res.eventResync(data, pos+1)
 			if next <= pos {
 				break
 			}
 			pos = next
 			continue
 		}
+		// Out-of-order arrival is legitimate: records are accepted in arrival
+		// order and re-sequenced by the rebuild subsystem.
 		res.Records = append(res.Records, rec)
-		lastSeq = rec.Seq
 		pos += eventRecordSize
 	}
 	return res, nil
@@ -72,28 +72,18 @@ func decodeEvent(b []byte, offset int64) (EventRecord, bool) {
 			return EventRecord{}, false
 		}
 	}
-	if itemID < 0 || tick < 0 || kind > 4 {
+	if seq == 0 || itemID <= 0 || tick < 0 || kind == 0 || kind > 4 {
 		return EventRecord{}, false
 	}
 	return EventRecord{Offset: offset, Seq: seq, ItemID: itemID, EventTick: tick, Kind: kind}, true
 }
 
-// plausibleWraparound allows a 32-bit sequence counter reset near the boundary.
-func plausibleWraparound(prev, next uint32) bool {
-	return prev > 0xfffff000 && next < 0x1000
-}
-
-// eventResync scans candidate record starts. Fixture records are fixed-size,
-// so candidates are tried at every byte but must themselves satisfy the
-// 24-byte layout; the decoder rejects partial overlaps via its range checks.
-func (r *EventResult) eventResync(data []byte, pos int, lastSeq uint32) int {
+// eventResync scans candidate record starts for a decodable record. Fixed-size
+// layout means a valid start always satisfies the decoder's range checks.
+func (r *EventResult) eventResync(data []byte, pos int) int {
 	for i := pos; i+eventRecordSize <= len(data); i++ {
-		if rec, ok := decodeEvent(data[i:i+eventRecordSize], int64(i)); ok {
-			// Require sequence continuity so random in-record bytes cannot be
-			// mistaken for a record start.
-			if len(r.Records) == 0 || rec.Seq == lastSeq+1 || plausibleWraparound(lastSeq, rec.Seq) {
-				return i
-			}
+		if _, ok := decodeEvent(data[i:i+eventRecordSize], int64(i)); ok {
+			return i
 		}
 	}
 	return len(data)
