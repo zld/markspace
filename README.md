@@ -71,3 +71,13 @@ go run ./cmd/mediad demo --seed 7 --loss 0.04 --chunk-size 64 --replace-input
 `go-mp4 v1.7.4`、`pion/rtp v1.10.6` 与任务书一致。
 
 验收统计只针对本仓库自生成的样例，不代表任意编码或实时传输的承诺。
+
+## 解析范围与限制
+
+- 支持 `moov` 在前的标准 fMP4（`ftyp`、`moov`、`[moof, mdat]*`，每个 `moof` 恰好一个 `traf`），
+  以及非分片 MP4 的 `stbl` 样本表（`stts/stsz/stco/co64/stss`）。
+- 不支持 `moov` 出现在 `moof` 之后、每个 `moof` 多个 `traf`、以及 MPEG-2 TS 等封装。
+  这些情况会以致命问题报告而不是猜测。
+- 定时元数据覆盖 `emsg` v0/v1、ID3v2.3/2.4（`PRIV` 时间戳）、QuickTime `chpl`、AVC SEI
+  user-data（type 4/5）；不做任意编码解码。
+- RTP 只解析抓包中的 RTP 包并统计重排/重复/丢包；不重建 RTP 承载的媒体码流。
