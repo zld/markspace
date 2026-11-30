@@ -40,6 +40,7 @@ type Entry struct {
 	GapBefore      uint64
 	Payload        []byte
 	MP4MoofOffset  int64 // byte offset into the original media trace, -1 if none
+	Keyframe       bool
 }
 
 // ChunkMeta describes one committed chunk for verification and random access.
@@ -93,6 +94,11 @@ func MarshalEntry(e Entry) []byte {
 	putU64(&b, e.GapBefore)
 	putBytes(&b, e.Payload)
 	putI64(&b, e.MP4MoofOffset)
+	if e.Keyframe {
+		b.WriteByte(1)
+	} else {
+		b.WriteByte(0)
+	}
 	return b.Bytes()
 }
 
@@ -194,6 +200,11 @@ func UnmarshalEntry(p []byte) (Entry, error) {
 	if e.MP4MoofOffset, _, err = getI64(p, at); err != nil {
 		return e, err
 	}
+	at += 8
+	if at >= len(p) {
+		return e, ErrShortBuffer
+	}
+	e.Keyframe = p[at] != 0
 	return e, nil
 }
 

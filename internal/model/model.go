@@ -42,6 +42,9 @@ type PacketRecord struct {
 	Header    rtp.Header
 	Payload   []byte
 	Raw       []byte
+	// ExtSeq is the extended (48-bit) sequence number assigned by the
+	// reorderer. It is zero before the packet passes through Reorderer.Push.
+	ExtSeq uint64
 }
 
 // Event is a single decoded event-log record.
@@ -86,4 +89,9 @@ type TimelineEntry struct {
 	// GapBefore counts missing sequence numbers finalized before this entry.
 	GapBefore uint64
 	Payload   []byte
+	// MP4MoofOffset is the aligned media-trace moof byte offset, -1 if the
+	// entry has no valid MP4 sample behind it.
+	MP4MoofOffset int64
+	// Keyframe reports whether the aligned MP4 sample is a sync sample.
+	Keyframe bool
 }

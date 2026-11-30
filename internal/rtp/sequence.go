@@ -162,6 +162,7 @@ func (r *Reorderer) drain(ageOffset int64) Result {
 	// the next run in the same push.
 	for {
 		if p, ok := r.buf[r.next]; ok {
+			p.ExtSeq = r.next
 			res.Emitted = append(res.Emitted, p)
 			delete(r.buf, r.next)
 			r.next++
@@ -204,6 +205,7 @@ func (r *Reorderer) Flush() ([]*model.PacketRecord, []model.Gap) {
 	var gaps []model.Gap
 	for ext := r.next; ext <= r.maxSeq; ext++ {
 		if p, ok := r.buf[ext]; ok {
+			p.ExtSeq = ext
 			out = append(out, p)
 			delete(r.buf, ext)
 		} else {
