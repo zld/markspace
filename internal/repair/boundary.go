@@ -210,10 +210,12 @@ func classify(prev *SampleTime, cur *scan.Sample, stepNS, wrapNS, offsetNS int64
 		return &base, offsetNS, false
 	}
 
-	// A source switch is evidenced either by an SSRC change or by a backward
-	// jump into a new clock that restarts near zero. A small backward jump
-	// with neither signal is undecidable and must stop the track.
-	restartedClock := deltaTicks < 0 && cur.RawNS < stepNS
+	// SSRC is the authoritative switch signal when both packets carry one: an
+	// unchanged SSRC on a restarted clock is an illegal timestamp, not a new
+	// source. Without SSRC data, a backward jump into a near-zero clock is the
+	// only remaining switch evidence.
+	haveSSRC := prev.Sample.RTPSSRC != 0 && cur.RTPSSRC != 0
+	restartedClock := !haveSSRC && deltaTicks < 0 && cur.RawNS < stepNS
 	if ssrcChanged || restartedClock {
 		// Rebase so the segment begins one nominal step after the previous
 		// sample, preserving a monotonic output timeline.
