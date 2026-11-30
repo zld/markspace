@@ -1,0 +1,279 @@
+{
+  "version": 1,
+  "sample_id": "sample-seed-7",
+  "format": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "bits_per_sample": 16,
+    "frame_size": 4
+  },
+  "total_frames": 24000,
+  "block_frames": 1024,
+  "blocks": [
+    {
+      "index": 0,
+      "sha256": "4ae56c2854e031cddd4b7b32f3a2a870b5a0eff04e97751bcbadce5a85b6cf8f",
+      "start_sample": 0,
+      "end_sample": 1024,
+      "source_offset": 44,
+      "source_length": 4096,
+      "archive_offset": 0,
+      "archive_length": 4096,
+      "status": "committed"
+    },
+    {
+      "index": 1,
+      "sha256": "c5becb7b157f6e567d52e89662c8246603b1ca32d88291b5384b3d65dd09f82b",
+      "start_sample": 1024,
+      "end_sample": 2048,
+      "source_offset": 4140,
+      "source_length": 4096,
+      "archive_offset": 4096,
+      "archive_length": 4096,
+      "status": "committed"
+    },
+    {
+      "index": 2,
+      "sha256": "061b69cae30f6b8cc036d234d8ed55ec3ef21375f11f79ca740ed35311150bfb",
+      "start_sample": 2048,
+      "end_sample": 3072,
+      "source_offset": 8236,
+      "source_length": 4096,
+      "archive_offset": 8192,
+      "archive_length": 4096,
+      "status": "committed"
+    },
+    {
+      "index": 3,
+      "sha256": "4b463267a63bb0e33fdeb531199801c3d199ebe53943247febfb76d52c76b53f",
+      "start_sample": 3072,
+      "end_sample": 4096,
+      "source_offset": 12332,
+      "source_length": 4096,
+      "archive_offset": 12288,
+      "archive_length": 4096,
+      "status": "committed"
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    },
+    {
+      "index": 0,
+      "sha256": "",
+      "start_sample": 0,
+      "end_sample": 0,
+      "source_offset": 0,
+      "source_length": 0,
+      "archive_offset": 0,
+      "archive_length": 0,
+      "status": ""
+    }
+  ],
+  "manifest_sha256": "869275dc36b3f860dd2b95afb6ed4edf6a5b46c8f80dd9040879ed79c022ab18"
+}

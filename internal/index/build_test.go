@@ -142,7 +142,7 @@ func TestEventWindowUsesSharedMapper(t *testing.T) {
 	m := &clock.Mapper{SampleRate: 48000, TotalFrames: ix.TotalFrames}
 
 	// Exactly aligned events: zero time error expected.
-	s, e, err := ix.EventWindow(m, clock.Rational{1, 4}, clock.Rational{1, 2})
+	s, e, err := ix.EventWindow(m, clock.Rational{Num: 1, Den: 4}, clock.Rational{Num: 1, Den: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestEventWindowUsesSharedMapper(t *testing.T) {
 		t.Fatalf("window [%d,%d), want [12000,24000)", s, e)
 	}
 	// Out-of-range end event must surface the clock error.
-	if _, _, err := ix.EventWindow(m, clock.Rational{0, 1}, clock.Rational{2, 1}); err == nil {
+	if _, _, err := ix.EventWindow(m, clock.Rational{Num: 0, Den: 1}, clock.Rational{Num: 2, Den: 1}); err == nil {
 		t.Fatal("window past material end must fail")
 	}
 }

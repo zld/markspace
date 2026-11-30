@@ -113,11 +113,14 @@ func writeEvents(path string, s Spec) error {
 	var rec []byte
 	anchorTS := uint32(1000 + s.Seed)
 	for i := 0; i < s.EventCount; i++ {
-		// Spread events across [0, Frames); the last event stays one
-		// sample inside the exclusive upper bound.
+		// Spread events across the material while keeping the last
+		// event a few samples inside the exclusive upper bound. The
+		// headroom keeps every event valid even when a partial-frame
+		// corruption trims the final frame.
 		sample := int64(0)
 		if s.EventCount > 1 {
-			sample = int64(i) * int64(s.Frames-1) / int64(s.EventCount-1)
+			usable := int64(s.Frames) - 4
+			sample = int64(i) * usable / int64(s.EventCount-1)
 		}
 		ts := anchorTS + uint32(sample) // 1 tick per sample at equal clocks
 		id := eventID(i)

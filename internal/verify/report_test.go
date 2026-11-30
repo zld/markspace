@@ -17,7 +17,7 @@ func sampleItem(idx int, code string) Item {
 		BlockIndex:       idx,
 		SourceSamples:    [2]int64{int64(idx) * 32, int64(idx+1) * 32},
 		OutputSamples:    [2]int64{int64(idx) * 32, int64(idx+1) * 32},
-		TimeErrorSamples: clock.Rational{0, 1},
+		TimeErrorSamples: clock.Rational{Num: 0, Den: 1},
 		ByteOffset:       int64(idx) * 128,
 		ArchiveOffset:    int64(idx) * 128,
 		FailureCode:      code,

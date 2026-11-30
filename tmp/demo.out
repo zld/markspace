@@ -1,0 +1,7 @@
+sample_id block_index source_samples output_samples time_error_samples byte_offset archive_offset failure_code status sha256
+sample-seed-7 0 [0,1024) [0,1024) 0/1 44 0 - committed 4ae56c2854e031cddd4b7b32f3a2a870b5a0eff04e97751bcbadce5a85b6cf8f
+sample-seed-7 1 [1024,2048) [1024,2048) 0/1 4140 4096 - committed c5becb7b157f6e567d52e89662c8246603b1ca32d88291b5384b3d65dd09f82b
+sample-seed-7 2 [2048,3072) [2048,3072) 0/1 8236 8192 - committed 061b69cae30f6b8cc036d234d8ed55ec3ef21375f11f79ca740ed35311150bfb
+sample-seed-7 3 [3072,4096) [3072,4096) 0/1 12332 12288 - committed 4b463267a63bb0e33fdeb531199801c3d199ebe53943247febfb76d52c76b53f
+checked=4 failures=0 event_mappings=6 zero_error_mappings=6 volume_bytes=16384 volume_over_target=false summary_sha256=134bff19d06c987d04c3f212a9ff40c693205cd706dbd4c5ff16ee7027319f98
+status=interrupted checkpoint=saved

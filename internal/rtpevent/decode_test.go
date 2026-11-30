@@ -66,7 +66,11 @@ func TestDecodeAnchorAndDeltas(t *testing.T) {
 	if events[0].Time.Num != 0 {
 		t.Fatalf("anchor time must be zero, got %v", events[0].Time)
 	}
-	want := []clock.Rational{{0, rate}, {4800, rate}, {24000, rate}}
+	want := []clock.Rational{
+		{Num: 0, Den: rate},
+		{Num: 4800, Den: rate},
+		{Num: 24000, Den: rate},
+	}
 	for i, ev := range events {
 		if ev.Time != want[i] {
 			t.Fatalf("event %d time %v, want %v", i, ev.Time, want[i])

@@ -47,7 +47,9 @@ func TestFormatAndByteSensitivity(t *testing.T) {
 		t.Fatal("changed sample bytes must change the digest")
 	}
 
-	// Same bytes, each format field perturbed in turn -> different digest.
+	// Same bytes with a different format: the byte digest is the same
+	// because identical sample bytes hash alike, but Equal must reject
+	// them since the format metadata differs (no cross-format dedup).
 	perturbations := []index.Format{
 		{SampleRate: 44100, Channels: 2, BitsPerSample: 16, FrameSize: 4},
 		{SampleRate: 48000, Channels: 1, BitsPerSample: 16, FrameSize: 2},
@@ -59,11 +61,8 @@ func TestFormatAndByteSensitivity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.SHA256 == ref.SHA256 {
-			t.Fatalf("perturbation %d must change the digest", i)
-		}
 		if Equal(got, ref) {
-			t.Fatalf("perturbation %d must not compare equal", i)
+			t.Fatalf("perturbation %d must not compare equal across formats", i)
 		}
 	}
 

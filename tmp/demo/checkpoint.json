@@ -1,0 +1,14 @@
+{
+  "sample_id": "sample-seed-7",
+  "next_block_index": 4,
+  "total_blocks": 24,
+  "budget_blocks": 4,
+  "committed_digests": [
+    "4ae56c2854e031cddd4b7b32f3a2a870b5a0eff04e97751bcbadce5a85b6cf8f",
+    "c5becb7b157f6e567d52e89662c8246603b1ca32d88291b5384b3d65dd09f82b",
+    "061b69cae30f6b8cc036d234d8ed55ec3ef21375f11f79ca740ed35311150bfb",
+    "4b463267a63bb0e33fdeb531199801c3d199ebe53943247febfb76d52c76b53f"
+  ],
+  "blocks": null,
+  "interrupted": true
+}

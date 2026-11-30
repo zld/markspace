@@ -1,0 +1,5 @@
+sample_id block_index source_samples output_samples time_error_samples byte_offset archive_offset failure_code status sha256
+sample-seed-7 0 [0,1024) [0,1024) 0/1 44 0 - committed 4ae56c2854e031cddd4b7b32f3a2a870b5a0eff04e97751bcbadce5a85b6cf8f
+sample-seed-7 1 [1024,2048) [1024,2048) 0/1 4140 4096 - committed c5becb7b157f6e567d52e89662c8246603b1ca32d88291b5384b3d65dd09f82b
+checked=2 failures=0 event_mappings=6 zero_error_mappings=6 volume_bytes=8192 volume_over_target=false summary_sha256=415eb27bd2c4c057eb8dc9cc955201d2b25d4dacbabe270fac833d0a0be6699c
+status=interrupted checkpoint=saved

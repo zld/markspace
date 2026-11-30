@@ -37,10 +37,14 @@ type Report struct {
 	Items      []Item `json:"items"`
 	Checked    int    `json:"checked"`
 	Failures   int    `json:"failures"`
-	Summary    string `json:"summary_sha256"`
-	VolumeBytes int64 `json:"volume_bytes"`
-	VolumeTarget int64 `json:"volume_target,omitempty"`
-	VolumeOver   bool  `json:"volume_over_target,omitempty"`
+	// EventMappings is the number of event-to-sample mappings, which
+	// must equal the number of input events for a healthy sample.
+	EventMappings int    `json:"event_mappings"`
+	ZeroErrorMaps int    `json:"zero_error_mappings"`
+	Summary       string `json:"summary_sha256"`
+	VolumeBytes   int64  `json:"volume_bytes"`
+	VolumeTarget  int64  `json:"volume_target,omitempty"`
+	VolumeOver    bool   `json:"volume_over_target,omitempty"`
 }
 
 // Add appends one row, keeping report order deterministic.
@@ -95,8 +99,8 @@ func (r *Report) Render(w io.Writer) error {
 		}
 	}
 	_, err := fmt.Fprintf(w,
-		"checked=%d failures=%d volume_bytes=%d volume_over_target=%t summary_sha256=%s\n",
-		r.Checked, r.Failures, r.VolumeBytes, r.VolumeOver, r.Summary)
+		"checked=%d failures=%d event_mappings=%d zero_error_mappings=%d volume_bytes=%d volume_over_target=%t summary_sha256=%s\n",
+		r.Checked, r.Failures, r.EventMappings, r.ZeroErrorMaps, r.VolumeBytes, r.VolumeOver, r.Summary)
 	return err
 }
 

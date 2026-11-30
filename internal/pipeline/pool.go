@@ -37,6 +37,10 @@ type Job struct {
 // Result is what a worker returns for a Job.
 type Result struct {
 	Job Job
+	// Payload carries the worker's typed output; the merge stage
+	// type-asserts it. It is safe for concurrent workers because each
+	// result is owned by exactly one goroutine.
+	Payload any
 	// Err carries a per-job failure without poisoning the whole pool;
 	// the merge stage decides whether a failed job can be isolated.
 	Err error
