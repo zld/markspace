@@ -46,6 +46,8 @@ type Track struct {
 	CodecPrivate []byte
 	DurationNs   int64
 	CodecFormat  string // "avcC"/"hvcC" once validation succeeds
+	ConfigOK     bool
+	ConfigError  string
 }
 
 // Block is one SimpleBlock or BlockGroup payload.
