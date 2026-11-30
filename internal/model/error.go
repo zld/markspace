@@ -9,14 +9,14 @@ import "fmt"
 type Stage string
 
 const (
-	StageIngest   Stage = "ingest"
-	StageReorder  Stage = "reorder"
-	StageClock    Stage = "clock"
-	StageBoundary Stage = "boundary"
-	StageRTCP     Stage = "rtcp"
-	StageLedger   Stage = "ledger"
-	StageMigrate  Stage = "migrate"
-	StageRecover  Stage = "recover"
+	StageIngest    Stage = "ingest"
+	StageReorder   Stage = "reorder"
+	StageClock     Stage = "clock"
+	StageBoundary  Stage = "boundary"
+	StageRTCP      Stage = "rtcp"
+	StageLedger    Stage = "ledger"
+	StageMigrate   Stage = "migrate"
+	StageRecover   Stage = "recover"
 	StageContainer Stage = "container"
 )
 
@@ -25,15 +25,15 @@ const (
 type AnomalyType string
 
 const (
-	AnomalyGap         AnomalyType = "packet_gap"          // missing sequence numbers at window close
-	AnomalyDuplicate   AnomalyType = "duplicate_packet"    // repeated sequence number, counted once
-	AnomalyTruncated   AnomalyType = "truncated_packet"    // declared length exceeds buffered bytes
-	AnomalyChecksum    AnomalyType = "checksum_mismatch"   // per-record CRC failed
-	AnomalyWrap        AnomalyType = "clock_wraparound"    // RTP timestamp/sequence wraparound expanded
-	AnomalySourceSwitch AnomalyType = "source_switch"      // new epoch started by source change
-	AnomalyRTCPMapping AnomalyType = "rtcp_mapping_failed" // RTCP report could not map to a track
-	AnomalyOverflow    AnomalyType = "tick_overflow"       // expansion exceeded the media tick range
-	AnomalyLoss        AnomalyType = "loss_unrecovered"    // loss recorded, never fabricated as recovered
+	AnomalyGap          AnomalyType = "packet_gap"          // missing sequence numbers at window close
+	AnomalyDuplicate    AnomalyType = "duplicate_packet"    // repeated sequence number, counted once
+	AnomalyTruncated    AnomalyType = "truncated_packet"    // declared length exceeds buffered bytes
+	AnomalyChecksum     AnomalyType = "checksum_mismatch"   // per-record CRC failed
+	AnomalyWrap         AnomalyType = "clock_wraparound"    // RTP timestamp/sequence wraparound expanded
+	AnomalySourceSwitch AnomalyType = "source_switch"       // new epoch started by source change
+	AnomalyRTCPMapping  AnomalyType = "rtcp_mapping_failed" // RTCP report could not map to a track
+	AnomalyOverflow     AnomalyType = "tick_overflow"       // expansion exceeded the media tick range
+	AnomalyLoss         AnomalyType = "loss_unrecovered"    // loss recorded, never fabricated as recovered
 )
 
 // Error is the structured error returned by every pipeline stage. Offset is
