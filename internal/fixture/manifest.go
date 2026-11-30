@@ -47,8 +47,8 @@ func manifestJSON(spec MediaSpec) []byte {
 			ID:   fmt.Sprintf("%s-%dp", trackName(t), t.Height),
 			Track: trackName(t),
 		}
-		// Nominal bandwidth scales with resolution.
-		rep.BandwidthBPS = int64(t.Width) * int64(t.Height) * 4
+		// Nominal bandwidth scales with resolution at 1.5 bit/pixel.
+		rep.BandwidthBPS = int64(t.Width) * int64(t.Height) * 3 / 2
 		for f := 0; f < spec.Fragments; f++ {
 			rep.Segments = append(rep.Segments, manifest.Segment{
 				Index:         f,

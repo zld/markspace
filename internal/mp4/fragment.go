@@ -27,6 +27,7 @@ const (
 // Sample is one media sample as described by a trun/tfhd and timed from tfdt.
 type Sample struct {
 	Index      int
+	Fragment   int // fragment ordinal the sample belongs to
 	Duration   uint32 // ticks in the track timescale
 	Size       uint32 // bytes in mdat
 	Offset     int64  // absolute byte offset of the sample data
@@ -34,6 +35,8 @@ type Sample struct {
 	PTS        uint64 // decode time + composition offset (signed, clamped)
 	Keyframe   bool
 }
+
+
 
 // Cue is a keyframe index entry produced from the sample tables.
 type Cue struct {
@@ -555,6 +558,7 @@ func (p *parser) commitTraf(trafBox *mp4.BoxInfo, tr *trafState) error {
 			}
 			s := Sample{
 				Index:      len(samples),
+				Fragment:   frag.Index,
 				Duration:   dur,
 				Size:       size,
 				Offset:     runOffset,

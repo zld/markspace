@@ -172,6 +172,21 @@ func (r *Reorderer) Push(p Packet) ([]Packet, Outcome) {
 		t.stats.Duplicate++
 		return nil, OutcomeDuplicate
 	}
+	// Bound retention: once the gap ahead of next reaches the window width,
+	// declare it unrecoverable and emit the contiguous run rather than
+	// buffering without limit behind a single lost packet.
+	if ext-t.next >= window {
+		t.recordHoles(ext)
+		out := t.emitAllPending()
+		t.next = ext
+		t.highest = ext
+		t.stats.LastExtSeq = ext
+		t.updateEpoch()
+		t.accept(p, ext)
+		out = append(out, t.drain()...)
+		t.prune()
+		return out, OutcomeJump
+	}
 	if ext > t.highest {
 		if ext-t.highest >= window {
 			t.recordHoles(ext)

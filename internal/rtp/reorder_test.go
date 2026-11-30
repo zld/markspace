@@ -216,3 +216,33 @@ func TestReorderWindowBounds(t *testing.T) {
 
 // coreCode exposes the stable error code for assertions.
 func coreCode(err error) string { return string(core.CodeOf(err)) }
+
+func TestReorderMemoryIsBoundedByWindow(t *testing.T) {
+	r, _ := NewReorderer(8)
+	// Lose seq 1 by starting at 0 and then delivering 2..1000 in order.
+	r.Push(pkt(9, 0, 0, 0))
+	var emitted []Packet
+	for s := uint16(2); s <= 1000; s++ {
+		ps, _ := r.Push(pkt(9, s, 0, 0))
+		emitted = append(emitted, ps...)
+	}
+	// Retention never exceeds the window: most packets must be emitted
+	// before Flush rather than buffered behind the lost first packet.
+	if len(emitted) < 900 {
+		t.Fatalf("only %d packets emitted; retention is unbounded", len(emitted))
+	}
+	emitted = append(emitted, r.Flush()...)
+	// No packet is fabricated for seq 1.
+	for _, p := range emitted {
+		if p.Seq == 1 {
+			t.Fatal("fabricated the missing packet")
+		}
+	}
+	var gaps uint64
+	for _, st := range r.Stats() {
+		gaps += st.GapPackets
+	}
+	if gaps != 1 {
+		t.Fatalf("gaps = %d, want 1 (seq 1)", gaps)
+	}
+}

@@ -55,9 +55,17 @@ func TestDamagedStreamHasProblems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The damaged stream intentionally ends with a body-short record, so
+	// the reader reports a truncation after the valid records.
 	recs, err := ing.ReadAll(path)
-	if err != nil {
-		t.Fatalf("read damaged: %v", err)
+	if err == nil {
+		t.Fatal("damaged stream should end in a truncated record")
+	}
+	if core.CodeOf(err) != core.CodeRecordTruncatedBody {
+		t.Fatalf("code = %q, want %q", core.CodeOf(err), core.CodeRecordTruncatedBody)
+	}
+	if len(recs) == 0 {
+		t.Fatal("valid records before the truncation should still be readable")
 	}
 	rr, _ := ing.NewReorderer(4) // small window makes drops become gaps
 	var dups, reordered int

@@ -216,7 +216,7 @@ func BuildDamaged(d DamagedStream) ([]Record, error) {
 	if d.DropEvery > 0 {
 		recs = dropVideo(recs, d.Spec.VideoSSRC, d.DropEvery)
 	}
-	_ = d.Truncate
+
 	return recs, nil
 }
 
@@ -309,8 +309,18 @@ func WriteDamagedStream(dir string) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
+	data := EncodeRecords(recs)
+	if DefaultDamaged().Truncate {
+		// A body-short record: declares 4096 payload bytes but supplies
+		// only a header, so the reader stops and reports the offset.
+		var hdr [5]byte
+		hdr[0] = byte(ing.RecordRTP)
+		hdr[1], hdr[2], hdr[3], hdr[4] = 0x00, 0x00, 0x10, 0x00
+		data = append(data, hdr[:]...)
+		data = append(data, 0x80, 0x60)
+	}
 	path := filepath.Join(dir, "damaged.rec")
-	if err := os.WriteFile(path, EncodeRecords(recs), 0o644); err != nil {
+	if err := os.WriteFile(path, data, 0o644); err != nil {
 		return "", err
 	}
 	return path, nil
