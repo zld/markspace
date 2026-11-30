@@ -47,22 +47,22 @@ type CodecConfig struct {
 	// captured verbatim so a remux can write it back without decoding.
 	RawEntry []byte `json:"-"`
 	// Visual fields (zero for audio).
-	Width       uint32 `json:"width,omitempty"`
-	Height      uint32 `json:"height,omitempty"`
+	Width  uint32 `json:"width,omitempty"`
+	Height uint32 `json:"height,omitempty"`
 	// Audio fields (zero for video).
-	AudioChannels uint16 `json:"audio_channels,omitempty"`
+	AudioChannels   uint16 `json:"audio_channels,omitempty"`
 	AudioSampleRate uint32 `json:"audio_sample_rate,omitempty"`
 }
 
 // Track is the canonical representation of one source track.
 type Track struct {
 	// TrackID is the mp4 track_ID from tkhd.
-	TrackID uint32 `json:"track_id"`
-	MediaType string `json:"media_type"`
-	Timescale uint32 `json:"timescale"`
+	TrackID   uint32      `json:"track_id"`
+	MediaType string      `json:"media_type"`
+	Timescale uint32      `json:"timescale"`
 	Codec     CodecConfig `json:"codec"`
 	// HandlerName is copied from hdlr for diagnostics.
-	HandlerName string `json:"handler_name"`
+	HandlerName string   `json:"handler_name"`
 	Samples     []Sample `json:"samples"`
 	// SampleTableOffset records the stbl box offset for error reporting.
 	SampleTableOffset int64 `json:"sample_table_offset,omitempty"`

@@ -44,11 +44,11 @@ func BuildRTPRecords(mapped []MappedTrack, res *RemuxResult, cfg RTPConfig) ([]R
 	for _, row := range res.Samples {
 		seq := seqByTrack[row.SourceTrackID]
 		hdr := rtp.Header{
-			Version:     2,
-			PayloadType: cfg.PayloadType,
+			Version:        2,
+			PayloadType:    cfg.PayloadType,
 			SequenceNumber: seq,
-			Timestamp:   uint32(row.TargetDTS),
-			SSRC:        cfg.SSRC,
+			Timestamp:      uint32(row.TargetDTS),
+			SSRC:           cfg.SSRC,
 		}
 		// marker on sync samples: locate the source sample's sync flag.
 		var marker bool

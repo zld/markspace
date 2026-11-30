@@ -12,17 +12,17 @@ import (
 // Every field is deterministic for a given (source, mapping, output config)
 // triple, so reruns produce byte-identical manifests.
 type Manifest struct {
-	Version         int             `json:"version"`
-	DerivedKey      string          `json:"derived_key"`
-	Source          SourceSummary   `json:"source"`
-	TargetTimescale uint32          `json:"target_timescale"`
-	Rules           []MappingRule   `json:"rules"`
-	Output          OutputManifest  `json:"output"`
-	Tracks          []TrackResult   `json:"tracks"`
-	Samples         []SampleResult  `json:"samples"`
-	TimeErrorTicks  int64           `json:"time_error_ticks"`
-	ByteError       int64           `json:"byte_error"`
-	ManifestSHA256  string          `json:"manifest_sha256"`
+	Version         int            `json:"version"`
+	DerivedKey      string         `json:"derived_key"`
+	Source          SourceSummary  `json:"source"`
+	TargetTimescale uint32         `json:"target_timescale"`
+	Rules           []MappingRule  `json:"rules"`
+	Output          OutputManifest `json:"output"`
+	Tracks          []TrackResult  `json:"tracks"`
+	Samples         []SampleResult `json:"samples"`
+	TimeErrorTicks  int64          `json:"time_error_ticks"`
+	ByteError       int64          `json:"byte_error"`
+	ManifestSHA256  string         `json:"manifest_sha256"`
 }
 
 // OutputManifest describes the published artifact.

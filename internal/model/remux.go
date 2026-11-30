@@ -12,31 +12,31 @@ import (
 
 // SampleResult records the per-sample remux verification row.
 type SampleResult struct {
-	SourceTrackID uint32 `json:"source_track_id"`
-	TargetTrackID uint32 `json:"target_track_id"`
-	Index         int    `json:"index"`
-	SourceDTS     int64  `json:"source_dts"`
-	TargetDTS     int64  `json:"target_dts"`
-	SourcePTS     int64  `json:"source_pts"`
-	TargetPTS     int64  `json:"target_pts"`
-	SourceDur     uint64 `json:"source_dur"`
-	TargetDur     uint64 `json:"target_dur"`
-	InputBytes    uint64 `json:"input_bytes"`
-	OutputBytes   uint64 `json:"output_bytes"`
-	ByteError     int64  `json:"byte_error"`
-	TimeErrorTicks int64 `json:"time_error_ticks"`
-	SampleSHA256  string `json:"sample_sha256"`
+	SourceTrackID  uint32 `json:"source_track_id"`
+	TargetTrackID  uint32 `json:"target_track_id"`
+	Index          int    `json:"index"`
+	SourceDTS      int64  `json:"source_dts"`
+	TargetDTS      int64  `json:"target_dts"`
+	SourcePTS      int64  `json:"source_pts"`
+	TargetPTS      int64  `json:"target_pts"`
+	SourceDur      uint64 `json:"source_dur"`
+	TargetDur      uint64 `json:"target_dur"`
+	InputBytes     uint64 `json:"input_bytes"`
+	OutputBytes    uint64 `json:"output_bytes"`
+	ByteError      int64  `json:"byte_error"`
+	TimeErrorTicks int64  `json:"time_error_ticks"`
+	SampleSHA256   string `json:"sample_sha256"`
 }
 
 // TrackResult is the per-target-track summary.
 type TrackResult struct {
-	SourceTrackID uint32 `json:"source_track_id"`
-	TargetTrackID uint32 `json:"target_track_id"`
-	MediaType     string `json:"media_type"`
-	Codec         string `json:"codec"`
+	SourceTrackID   uint32 `json:"source_track_id"`
+	TargetTrackID   uint32 `json:"target_track_id"`
+	MediaType       string `json:"media_type"`
+	Codec           string `json:"codec"`
 	SourceTimescale uint32 `json:"source_timescale"`
 	TargetTimescale uint32 `json:"target_timescale"`
-	Samples       int    `json:"samples"`
+	Samples         int    `json:"samples"`
 }
 
 // RemuxResult bundles everything the manifest and CLI need.
@@ -47,9 +47,9 @@ type RemuxResult struct {
 	// bounded to one target timescale tick by construction.
 	MaxTimeErrorTicks int64 `json:"time_error_ticks"`
 	// ByteError must be zero: every compressed sample is copied byte-for-byte.
-	ByteError int64 `json:"byte_error"`
-	OutputSHA string `json:"output_sha256"`
-	OutputSize int64 `json:"output_size"`
+	ByteError  int64  `json:"byte_error"`
+	OutputSHA  string `json:"output_sha256"`
+	OutputSize int64  `json:"output_size"`
 }
 
 // remuxTarget holds timing converted into the target timescale.

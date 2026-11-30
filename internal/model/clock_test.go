@@ -7,10 +7,10 @@ import (
 
 func TestRescaleExactAndRounded(t *testing.T) {
 	cases := []struct {
-		name                   string
-		value                  int64
-		src, dst               uint32
-		want                   int64
+		name     string
+		value    int64
+		src, dst uint32
+		want     int64
 	}{
 		{"same timescale", 1000, 90000, 90000, 1000},
 		{"90k to 48k exact", 3000, 90000, 48000, 1600},

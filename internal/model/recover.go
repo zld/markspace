@@ -7,26 +7,26 @@ import (
 
 // RunReport is the terminal report of an idempotent remux run.
 type RunReport struct {
-	Recovered   bool     `json:"recovered"`
-	Reused      bool     `json:"reused"`
-	Published   int      `json:"published"` // number of products published THIS run
-	Tracks      int      `json:"tracks"`
-	Samples     int      `json:"samples"`
-	TimeError   int64    `json:"time_error_ticks"`
-	ByteError   int64    `json:"byte_error"`
-	SourceSHA   string   `json:"source_sha256"`
-	DerivedKey  string   `json:"derived_key"`
-	OutputSHA   string   `json:"output_sha256"`
-	OutputPath  string   `json:"output_path"`
-	Manifest    *Manifest `json:"-"`
-	RTPRecords  []RTPRecord `json:"-"`
+	Recovered  bool        `json:"recovered"`
+	Reused     bool        `json:"reused"`
+	Published  int         `json:"published"` // number of products published THIS run
+	Tracks     int         `json:"tracks"`
+	Samples    int         `json:"samples"`
+	TimeError  int64       `json:"time_error_ticks"`
+	ByteError  int64       `json:"byte_error"`
+	SourceSHA  string      `json:"source_sha256"`
+	DerivedKey string      `json:"derived_key"`
+	OutputSHA  string      `json:"output_sha256"`
+	OutputPath string      `json:"output_path"`
+	Manifest   *Manifest   `json:"-"`
+	RTPRecords []RTPRecord `json:"-"`
 }
 
 // Pipeline bundles the fixed collaborators for one remux invocation.
 type Pipeline struct {
-	OutDir       string
-	RTP          RTPConfig
-	CrashPoint   string
+	OutDir     string
+	RTP        RTPConfig
+	CrashPoint string
 }
 
 // Run executes the full, crash-safe pipeline:
