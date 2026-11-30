@@ -535,7 +535,7 @@ func (r *run) overlap() error {
 		return r.fail(err)
 	}
 	r.res.Cues = len(cues)
-	return r.fail(err)
+	return r.fail(withTrack(err, "subs:en"))
 }
 
 // loss writes a shuffled, lossy RTP stream, feeds the delivered packets and a
@@ -655,6 +655,27 @@ func (r *run) loss() error {
 			"recovered %d of %d missing packets", recovered, len(missing)))
 	}
 	return r.fatal
+}
+
+// withTrack labels every structured error in err with the input track, so a
+// diagnostic names the source as well as the location.
+func withTrack(err error, track string) error {
+	var list *mserr.List
+	if le, ok := err.(*mserr.List); ok {
+		list = le
+	}
+	if list == nil {
+		if e, ok := mserr.From(err); ok && e.Track == "" {
+			return e.WithTrack(track)
+		}
+		return err
+	}
+	for i, e := range list.Items {
+		if e.Track == "" {
+			list.Items[i] = e.WithTrack(track)
+		}
+	}
+	return list
 }
 
 // toRTP converts a fixture packet to a window packet.

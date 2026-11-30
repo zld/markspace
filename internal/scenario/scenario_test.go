@@ -468,3 +468,21 @@ func TestManifestSourcesMatchFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestFailureErrorsNameTrack(t *testing.T) {
+	// Locate-to-input: the overlap error must name the subtitle track.
+	_, err := Run(KindOverlap, Options{Seed: 3, OutDir: t.TempDir()})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	e, ok := mserr.From(err)
+	if !ok {
+		t.Fatalf("no structured error: %v", err)
+	}
+	if e.Track != "subs:en" {
+		t.Fatalf("error track=%q want subs:en", e.Track)
+	}
+	if !e.HasLine {
+		t.Fatalf("overlap error should carry a line")
+	}
+}
