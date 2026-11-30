@@ -161,10 +161,14 @@ func demo(opt demoOptions, inj fixture.Injections) int {
 			fmt.Fprintf(os.Stderr, "tsregress: capture %s: %v\n", r.Name, err)
 			return exitFatal
 		}
+		var prev *engine.Summary
+		if opt.resume {
+			prev = loadState(opt.work, r.Name)
+		}
 		sum, err := engine.Run(engine.Options{
 			Capture: cap, Dir: filepath.Join(opt.work, "index", r.Name),
 			CheckpointEvery: opt.checkpointEvery, Resume: opt.resume,
-			InjectCorruption: opt.corruptCheck,
+			InjectCorruption: opt.corruptCheck, PreviousState: prev,
 		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "tsregress: %s: %v\n", r.Name, err)
@@ -175,6 +179,10 @@ func demo(opt demoOptions, inj fixture.Injections) int {
 		runs = append(runs, renditionRun{summary: sum})
 		stateByRendition[r.Name] = fmt.Sprintf("resumed=%v trusted=%d recomputed=%d total=%d bytes=%d",
 			sum.Resumed, sum.BlocksTrusted, sum.BlocksRecomputed, sum.BlocksTotal, sum.BytesRead)
+		if err := saveState(opt.work, r.Name, sum); err != nil {
+			fmt.Fprintf(os.Stderr, "tsregress: state %s: %v\n", r.Name, err)
+			return exitFatal
+		}
 		h.printf("\n[%s] %d RTP packets -> %d TS packets, %d anomalies\n",
 			r.Name, sum.PacketTotal, sum.TSPackets, sum.Anomalies)
 		h.printf("  blocks: total=%d trusted=%d recomputed=%d resumed=%v\n",
@@ -310,6 +318,36 @@ func writeReports(work string, runs []renditionRun, rep rendition.Report, events
 		return err
 	}
 	return writeJSON(filepath.Join(dir, "comparison.json"), rep)
+}
+
+// statePath is where a rendition's last summary is stored so a later resume
+// can rebuild counters without rereading a fully checkpointed input.
+func statePath(work, rendition string) string {
+	return filepath.Join(work, "index", rendition, "state.json")
+}
+
+func saveState(work, rendition string, s *engine.Summary) error {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	p := statePath(work, rendition)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(p, b, 0o644)
+}
+
+func loadState(work, rendition string) *engine.Summary {
+	b, err := os.ReadFile(statePath(work, rendition))
+	if err != nil {
+		return nil
+	}
+	var s engine.Summary
+	if err := json.Unmarshal(b, &s); err != nil {
+		return nil
+	}
+	return &s
 }
 
 func writeJSON(path string, v interface{}) error {

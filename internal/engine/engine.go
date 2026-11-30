@@ -30,6 +30,10 @@ type Options struct {
 	CheckpointEvery int
 	// Resume continues from a verified checkpoint when possible.
 	Resume bool
+	// PreviousState is the summary of the run this one resumes. When the
+	// checkpoint covers the whole input, the resumed summary is rebuilt
+	// from it instead of losing the counters to a zero-work pass.
+	PreviousState *Summary
 	// InjectCorruption damages one committed block after a clean pass so
 	// the resume path has something to recover from.
 	InjectCorruption bool
@@ -169,8 +173,49 @@ func Run(opts Options) (*Summary, error) {
 	sum.Events = append([]fault.Event(nil), det.events...)
 	sort.Stable(fault.List(sum.Events))
 	sum.fill(det)
+	if sum.Resumed && len(opts.Capture.Packets) == start && opts.PreviousState != nil {
+		// The checkpoint covered the whole input; the counters are the
+		// stored run's, not a zero-work pass's.
+		mergeCounters(sum, opts.PreviousState)
+		sum.fillPartial(det)
+	}
+	if sum.PIDs == nil {
+		sum.PIDs = map[string]int{}
+	}
 	sum.Digest = Digest(sum)
 	return sum, nil
+}
+
+// mergeCounters copies the deterministic counters from a fully checkpointed
+// run into the resumed one.
+func mergeCounters(dst, src *Summary) {
+	dst.RTPReceived, dst.RTPCommitted = src.RTPReceived, src.RTPCommitted
+	dst.RTPDuplicates, dst.RTPReordered = src.RTPDuplicates, src.RTPReordered
+	dst.RTPLost, dst.RTPLate = src.RTPLost, src.RTPLate
+	dst.TSPackets, dst.SyncErrors, dst.Truncated = src.TSPackets, src.SyncErrors, src.Truncated
+	dst.CCDuplicates, dst.CCGaps = src.CCDuplicates, src.CCGaps
+	dst.CCJumps, dst.GapPackets = src.CCJumps, src.GapPackets
+	dst.PCRCount, dst.PCRWraps = src.PCRCount, src.PCRWraps
+	dst.PCRRegressions, dst.PCROverflows = src.PCRRegressions, src.PCROverflows
+	dst.PSIVersions, dst.PSICRCErrors = src.PSIVersions, src.PSICRCErrors
+	dst.BytesRead = 0
+}
+
+// fillPartial fills the counters that a zero-work resumed pass can still
+// derive from its restored analyzers.
+func (s *Summary) fillPartial(d *detector) {
+	s.PIDs = map[string]int{}
+	if p := d.psi.ActiveProgram(); p != 0 {
+		if pid := d.psi.ActiveVideoPID(p); pid > 0 {
+			s.PIDs["video"] = pid
+		}
+		if pid := d.psi.ActiveAudioPID(p); pid > 0 {
+			s.PIDs["audio"] = pid
+		}
+	}
+	if _, ok := s.PIDs["video"]; !ok {
+		s.PIDs["video"] = d.pcr.PID()
+	}
 }
 
 // detector holds the live subsystem state for one rendition.
