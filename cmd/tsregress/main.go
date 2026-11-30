@@ -154,7 +154,6 @@ func demo(opt demoOptions, inj fixture.Injections) int {
 	var runs []renditionRun
 	var allEvents []fault.Event
 	indexCorrupt := false
-	stateByRendition := map[string]string{}
 	for _, r := range m.Renditions {
 		cap, err := fixture.LoadCapture(fixture.CapturePath(opt.work, r.Name))
 		if err != nil {
@@ -177,8 +176,6 @@ func demo(opt demoOptions, inj fixture.Injections) int {
 		indexCorrupt = indexCorrupt || sum.IndexCorrupt
 		allEvents = append(allEvents, sum.Events...)
 		runs = append(runs, renditionRun{summary: sum})
-		stateByRendition[r.Name] = fmt.Sprintf("resumed=%v trusted=%d recomputed=%d total=%d bytes=%d",
-			sum.Resumed, sum.BlocksTrusted, sum.BlocksRecomputed, sum.BlocksTotal, sum.BytesRead)
 		if err := saveState(opt.work, r.Name, sum); err != nil {
 			fmt.Fprintf(os.Stderr, "tsregress: state %s: %v\n", r.Name, err)
 			return exitFatal
@@ -224,7 +221,6 @@ func demo(opt demoOptions, inj fixture.Injections) int {
 	}
 
 	printSummary(h, runs, rep)
-	_ = stateByRendition
 	return exitCode(runs, rep, indexCorrupt)
 }
 

@@ -106,3 +106,42 @@ func TestOverlappingInputEventsAttached(t *testing.T) {
 		t.Fatalf("segment 1 events = %+v", rep.Segments[1].Events)
 	}
 }
+
+func TestTrackAttributionByPID(t *testing.T) {
+	in := inputs(800_000_000, 800_000_000, 800_000_000, 40_000_000)
+	in.Tracks = map[string][]int{"video": {256}, "audio": {257}}
+	in.Events = []fault.Event{
+		{Code: fault.CodeCCGap, Source: fault.SourceCC, PID: 257, PIDKnown: true, TimeNS: 100, TimeKnown: true},
+		{Code: fault.CodeCCJump, Source: fault.SourceCC, PID: 256, PIDKnown: true, TimeNS: 200, TimeKnown: true},
+		{Code: fault.CodePCRWrap, Source: fault.SourcePCR, PID: 256, PIDKnown: true, TimeNS: 50, TimeKnown: true},
+		{Code: fault.CodeRTPGap, Source: fault.SourceRTP, TimeNS: 999, TimeKnown: true}, // no track
+	}
+	rep := Compare(in, 40_000_000)
+	byTrack := map[string]TrackAttribute{}
+	for _, a := range rep.Affected {
+		byTrack[a.Track] = a
+	}
+	video, ok := byTrack["video"]
+	if !ok {
+		t.Fatalf("video not attributed: %+v", rep.Affected)
+	}
+	// Video sees its own CC jump and the PCR wrap; the RTP gap is not
+	// attributable and must not appear.
+	if video.Count != 2 || video.FromNS != 50 || video.ToNS != 200 {
+		t.Fatalf("video band = %+v", video)
+	}
+	if len(video.Codes) != 2 {
+		t.Fatalf("video codes = %v", video.Codes)
+	}
+	audio, ok := byTrack["audio"]
+	if !ok || audio.Count != 2 { // CC gap plus the PCR wrap
+		t.Fatalf("audio band = %+v", audio)
+	}
+}
+
+func TestIssuesEmptyIsNotNil(t *testing.T) {
+	rep := Compare(inputs(800_000_000, 800_000_000, 800_000_000, 40_000_000), 40_000_000)
+	if rep.Issues == nil {
+		t.Fatal("issues should serialize as [] not null")
+	}
+}
