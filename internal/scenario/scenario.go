@@ -154,6 +154,41 @@ func ResumeAlign(opts Options) (*Result, error) {
 	return r.res, nil
 }
 
+// ResumeDemo resumes the full combined acceptance sample: it resumes the
+// alignment from its checkpoint and re-runs the (stateless) loss recovery, so
+// the returned record carries every acceptance field. The manifest digest must
+// equal the first run's, and duplicate_segments must be zero.
+func ResumeDemo(opts Options) (*Result, error) {
+	if opts.OutDir == "" {
+		return nil, mserr.New(mserr.OutOfBounds, "scenario.resume", "empty output directory")
+	}
+	r := &run{opts: opts, res: &Result{Scenario: "demo", OutDir: opts.OutDir}}
+	alignOpts := opts
+	alignOpts.OutDir = subdir(opts.OutDir, "align")
+	alignOpts.Resume = true
+	ar := &run{opts: alignOpts, res: r.res}
+	if err := ar.normal(0, 0); err != nil {
+		ar.finish()
+		return r.res, err
+	}
+	ar.finish()
+	lossOpts := opts
+	lossOpts.OutDir = subdir(opts.OutDir, "loss")
+	if err := os.MkdirAll(lossOpts.OutDir, 0o755); err != nil {
+		return nil, mserr.New(mserr.CacheCorrupt, "scenario.resume", "create dir: %v", err)
+	}
+	lr := &run{opts: lossOpts, res: r.res}
+	if err := lr.loss(); err != nil {
+		lr.finish()
+		return r.res, err
+	}
+	lr.finish()
+	r.errs.Add(ar.errs.Err())
+	r.errs.Add(lr.errs.Err())
+	r.finish()
+	return r.res, nil
+}
+
 // runDemo performs one combined pass.
 func runDemo(opts Options) (*Result, error) {
 	r := &run{opts: opts, res: &Result{Scenario: "demo", OutDir: opts.OutDir}}

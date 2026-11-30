@@ -154,12 +154,12 @@ func runDemo(args []string) int {
 	return 0
 }
 
-// demoResume replays only the alignment phase from its checkpoint and verifies
-// the manifest digest and duplicate count. It prints the reassembled record.
+// demoResume resumes the alignment from its checkpoint and re-runs the loss
+// recovery, verifying the manifest digest and duplicate count. It prints the
+// full acceptance record.
 func demoResume(f *commonFlags, interrupted <-chan struct{}) int {
-	alignOut := scenario.AlignDir(f.out)
-	res, err := scenario.ResumeAlign(scenario.Options{
-		Seed: f.seed, OutDir: alignOut,
+	res, err := scenario.ResumeDemo(scenario.Options{
+		Seed: f.seed, OutDir: f.out,
 	})
 	if res == nil {
 		fmt.Fprintf(os.Stderr, "mediasync: resume: %v\n", err)

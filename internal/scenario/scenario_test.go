@@ -75,6 +75,30 @@ func TestDemoResumeStable(t *testing.T) {
 	}
 }
 
+func TestResumeDemoComplete(t *testing.T) {
+	dir := t.TempDir()
+	first, err := Demo(Options{Seed: 7, OutDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := ResumeDemo(Options{Seed: 7, OutDir: dir})
+	if err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	if second.ManifestSHA256 != first.ManifestSHA256 {
+		t.Fatalf("digest changed: %s vs %s", first.ManifestSHA256, second.ManifestSHA256)
+	}
+	if second.DuplicateSegments != 0 {
+		t.Fatalf("duplicate segments=%d", second.DuplicateSegments)
+	}
+	if second.LossRecoveryRate != 1.0 {
+		t.Fatalf("resume loss rate=%v", second.LossRecoveryRate)
+	}
+	if second.ResumedSegments != first.Segments {
+		t.Fatalf("resumed=%d want %d", second.ResumedSegments, first.Segments)
+	}
+}
+
 func TestDemoJSONFields(t *testing.T) {
 	res, err := Demo(Options{Seed: 7, OutDir: t.TempDir()})
 	if err != nil {

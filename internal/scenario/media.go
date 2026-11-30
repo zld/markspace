@@ -24,8 +24,6 @@ import (
 type run struct {
 	opts Options
 	res  *Result
-	// manifest requests a manifest write for segment scenarios.
-	manifest bool
 	// errs collects diagnostics surfaced through Result.Errors.
 	errs mserr.List
 	// fatal is the scenario's terminal error, if any.
